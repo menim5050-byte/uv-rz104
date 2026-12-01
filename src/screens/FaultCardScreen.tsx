@@ -193,6 +193,11 @@ export function FaultCardScreen({
                 <Ltr>{severityLabel[tree.severity]}</Ltr>
               </span>
               {tree.isMapped && <span className="rounded-md border border-line px-2 py-0.5 text-xs text-quiet">שיוך, לא מהספר</span>}
+              {eventCode?.coverage === 'mapped' && (
+                <span className="rounded-md border border-warn/60 px-2 py-0.5 text-xs text-warn">
+                  לקוד <Ltr>{eventCode.code}</Ltr> אין סעיף משלו בספר: מוצג הכרטיס הקרוב (<Ltr>{tree.key.replace('event:', 'קוד ')}</Ltr>), לאימות
+                </span>
+              )}
               <VerificationTag status={tree.source.verification} />
             </div>
             <p className="row-iso mt-3 text-quiet"><BidiText text={tree.disinfectionNoteHe} /></p>

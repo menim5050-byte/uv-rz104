@@ -15,7 +15,7 @@ Deno.serve(async (req) => {
   try {
     const db = serviceClient();
     if (!(await adminNonceValid(db, req))) return json(req, { error: 'unauthorized' }, 401);
-    const body = (await req.json()) as { action?: string; rows?: Row[]; limit?: number; version?: string; deviceId?: string; key?: string };
+    const body = (await req.json()) as { action?: string; rows?: Row[]; limit?: number; version?: string; deviceId?: string; key?: string; table?: string };
 
     switch (body.action) {
       case 'load_chunks': {
@@ -23,6 +23,25 @@ Deno.serve(async (req) => {
         const { error } = await db.from('doc_chunks').upsert(rows, { onConflict: 'id' });
         if (error) throw error;
         return json(req, { ok: true, upserted: rows.length });
+      }
+      case 'upsert': {
+        // reviewed content tables only (never logs or settings)
+        const keys: Record<string, string> = {
+          fault_trees: 'key',
+          fault_tree_steps: 'id',
+          event_codes: 'code',
+          voltage_codes: 'code',
+          procedures: 'key',
+          procedure_steps: 'id',
+          maintenance_tasks: 'id',
+          parts: 'part_number',
+        };
+        const table = String(body.table ?? '');
+        if (!keys[table]) return json(req, { error: 'bad_table' }, 400);
+        const rows = body.rows ?? [];
+        const { error } = await db.from(table).upsert(rows, { onConflict: keys[table] });
+        if (error) throw error;
+        return json(req, { ok: true, table, upserted: rows.length });
       }
       case 'load_codes': {
         const rows = body.rows ?? [];
