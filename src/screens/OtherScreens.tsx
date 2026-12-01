@@ -23,7 +23,11 @@ export function HowtoScreen({ procedures, unit }: { procedures: Procedure[]; uni
           </li>
         );
       })}
-      <li className="row-iso pt-2 text-sm text-quiet">שלבי הנהלים ייטענו מהשרת אחרי אישור התוכן.</li>
+      <li className="row-iso pt-2 text-sm text-quiet">
+        {procedures.length === 0
+          ? 'הנהלים עוד לא נטענו לאפליקציה. הם ממתינים לאישור התוכן.'
+          : 'שלבי הנהלים ייטענו מהשרת אחרי אישור התוכן.'}
+      </li>
     </ul>
   );
 }

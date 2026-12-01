@@ -26,7 +26,13 @@ export function FaultListScreen({ codes }: { codes: EventCode[] }) {
         className="min-h-14 w-full rounded-xl border border-line bg-card px-4 text-lg text-ink placeholder:text-quiet"
       />
 
-      {filtered.length === 0 && (
+      {codes.length === 0 && (
+        <p className="row-iso rounded-lg border border-line bg-card p-4 text-quiet">
+          רשימת קודי האירוע עוד לא נטענה לאפליקציה. היא ממתינה לאישור התוכן.
+        </p>
+      )}
+
+      {codes.length > 0 && filtered.length === 0 && (
         <p className="row-iso rounded-lg border border-line bg-card p-4 text-quiet">
           לא נמצא קוד תואם. צלם את המסך או שאל בצ'אט.
         </p>
