@@ -17,14 +17,15 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders(req) });
   if (req.method !== 'POST') return json(req, { error: 'method' }, 405);
 
-  const payload = await verifyToken(
-    req.headers.get('x-access-token'),
-    requireEnv('TOKEN_SECRET'),
-    requireEnv('ACCESS_CODE_VERSION'),
-  );
-  if (!payload) return json(req, { error: 'unauthorized' }, 401);
-
   try {
+    // inside try: a missing secret returns a JSON 500 with CORS headers, not a bare runtime error
+    const payload = await verifyToken(
+      req.headers.get('x-access-token'),
+      requireEnv('TOKEN_SECRET'),
+      requireEnv('ACCESS_CODE_VERSION'),
+    );
+    if (!payload) return json(req, { error: 'unauthorized' }, 401);
+
     const { currentVersion } = (await req.json().catch(() => ({}))) as { currentVersion?: string | null };
     const db = createClient(requireEnv('SUPABASE_URL'), requireEnv('SUPABASE_SERVICE_ROLE_KEY'));
 
