@@ -20,6 +20,16 @@ The approved specs are the three gate documents (Gate 1 spec, Gate 2 logic, Gate
 - Disinfection deviation: the first action is a water sample for lab testing, per site procedure.
 - The app never sends commands to equipment (no Modbus in v1).
 
+## Content conventions (1.12.2026)
+
+- Procedure keys: `cfg-NN-*` = controller settings & calibration group, `mnt-NN-*` = maintenance; the how-to list sorts by key.
+- `{site:<key>}` inside a step shows the approved site value, or "לא נקבע". A card never recommends a threshold number of its own.
+- A note that is not from the manual is labelled in the text: "נוהל אתר (לא מהספר)". Contradictions in the manual go in `contradiction_note`; gaps are written as "חסר בספר: …".
+- Content is loaded through the `admin` function (`upsert`) with a one-time nonce, then `set_version` must be raised, or devices keep the old bundle.
+- Gemini answers: models are tried in order (`GEN_MODELS`); 404, 5xx, no answer and 429 move to the next model, a key problem stops at once.
+- `app_settings` accepts only the keys listed in its CHECK constraint – add a migration before writing a new key.
+- Open findings and the improvement plan: `docs/REVIEW.md` (public, no manual text); translation findings: `uv-rz104-content/seed/REVIEW-content.md`.
+
 ## Repository rules
 
 - This repository is PUBLIC. Never commit manufacturer manual text, fault-tree content, site values, screenshots from the site, `.env`, or any key.
