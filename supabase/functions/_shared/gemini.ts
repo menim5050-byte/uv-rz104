@@ -146,8 +146,14 @@ export async function generateJson<T>(
       return { model, data: JSON.parse(text) as T };
     } catch (e) {
       last = e;
-      const modelMissing = e instanceof GeminiError && (e.status === 404 || (e.problem === 'request' && /model/i.test(e.message)));
-      if (!modelMissing) throw e;
+      // the next model is tried when this one is missing (404), cannot be served right now (5xx / no answer)
+      // or has used up its own quota (429): Gemini limits are per model. A key problem stops at once.
+      const tryNext =
+        e instanceof GeminiError &&
+        (e.status === 404 || e.problem === 'service' || e.problem === 'quota' || (e.problem === 'request' && /model/i.test(e.message)));
+      console.error('gemini generate failed', model, e instanceof GeminiError ? `${e.status} ${e.apiStatus} ${e.message.slice(0, 160)}` : String(e));
+      if (workingModel === model) workingModel = null;
+      if (!tryNext) throw e;
     }
   }
   throw last;
