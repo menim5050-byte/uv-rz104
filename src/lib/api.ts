@@ -40,3 +40,8 @@ export type BundleResult = { upToDate: true } | { upToDate: false; bundle: Conte
 export function fetchContentBundle(token: string, currentVersion: string | null): Promise<BundleResult> {
   return callFunction<BundleResult>('content-bundle', { currentVersion }, token);
 }
+
+// AI features (chat, screen photo, voice, Gemini key). All need the team token.
+export function assist<T>(token: string, body: Record<string, unknown>): Promise<T> {
+  return callFunction<T>('assist', body, token);
+}

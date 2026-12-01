@@ -10,7 +10,8 @@ import { AccessScreen } from './screens/AccessScreen';
 import { FaultCardScreen } from './screens/FaultCardScreen';
 import { FaultListScreen } from './screens/FaultListScreen';
 import { HomeScreen } from './screens/HomeScreen';
-import { AskScreen, HowtoScreen, SettingsScreen } from './screens/OtherScreens';
+import { AskScreen } from './screens/AskScreen';
+import { HowtoScreen, SettingsScreen } from './screens/OtherScreens';
 
 export default function App() {
   const online = useOnline();
@@ -55,12 +56,13 @@ export default function App() {
 
   const { bundle, staleNote } = content;
   const common = { online, isDemo: bundle.isDemo, staleNote };
+  const authToken = access.token;
 
   switch (route.name) {
     case 'faults':
       return (
         <Shell title="יש תקלה" showBack {...common}>
-          <FaultListScreen codes={bundle.eventCodes} />
+          <FaultListScreen codes={bundle.eventCodes} token={authToken} online={online} />
         </Shell>
       );
     case 'fault': {
@@ -84,7 +86,7 @@ export default function App() {
           showBack
           {...common}
         >
-          <FaultCardScreen key={route.key} tree={tree} documents={bundle.documents} />
+          <FaultCardScreen key={route.key} tree={tree} documents={bundle.documents} eventCode={ec} />
         </Shell>
       );
     }
@@ -97,19 +99,19 @@ export default function App() {
     case 'ask':
       return (
         <Shell title="שאלה" showBack {...common}>
-          <AskScreen q={route.q} online={online} />
+          <AskScreen q={route.q} online={online} token={authToken} documents={bundle.documents} inputType={route.voice ? 'voice' : 'text'} />
         </Shell>
       );
     case 'settings':
       return (
         <Shell title="הגדרות" showBack {...common}>
-          <SettingsScreen userName={access.userName} onSignOut={signOut} />
+          <SettingsScreen userName={access.userName} token={authToken} onSignOut={signOut} />
         </Shell>
       );
     default:
       return (
         <Shell title={<Ltr>UV RZ104</Ltr>} {...common}>
-          <HomeScreen unit={bundle.unit} online={online} />
+          <HomeScreen unit={bundle.unit} online={online} token={authToken} codes={bundle.eventCodes} />
         </Shell>
       );
   }

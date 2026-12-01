@@ -1,59 +1,198 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { BidiText } from '../components/BidiText';
 import { Card, PrimaryButton, RoleTag } from '../components/ui';
+import { assist, AuthError } from '../lib/api';
+import { go } from '../lib/router';
 import { readLocal, writeLocal } from '../lib/storage';
-import type { Procedure, UnitProfile } from '../types/content';
+import type { AssistStatus, Procedure, UnitProfile } from '../types/content';
+
+// Topics from chapters 9–10 of PE12A000E. Until reviewed procedure cards are loaded, each topic is answered from the manual.
+const TOPICS: { title: string; q: string; ltr?: string }[] = [
+  { title: 'החלפת מנורת UV', q: 'איך מחליפים מנורת UV, צעד אחר צעד?' },
+  { title: 'ניקוי או החלפת שרוול קוורץ וטבעות O', q: 'איך מנקים או מחליפים שרוול קוורץ וטבעות O-ring?' },
+  { title: 'ניקוי כימי', ltr: 'CIP', q: 'איך מבצעים ניקוי כימי CIP, צעד אחר צעד?' },
+  { title: 'דיגום מיקרוביאלי', q: 'איך לוקחים דגימה מיקרוביאלית מהמערכת?' },
+  { title: 'סבב בדיקה שגרתי', ltr: 'Walk-Around', q: 'מה בודקים בסבב הבדיקה השגרתי Walk-Around Inspection Tour?' },
+  { title: 'כיבוי והפעלה של המערכת', q: 'איך מכבים ואיך מפעילים את המערכת בצורה נכונה?' },
+  { title: 'בדיקת מנורות המערכת', q: 'איך בודקים את מנורות המערכת (Testing System Lamps)?' },
+  { title: 'ניקוי או החלפת מוליך הגל של חיישן העוצמה', q: 'איך מנקים או מחליפים את ה-UV Intensity Wave Guide?' },
+  { title: 'בדיקה והחלפה של חיישני UVIS', q: 'איך בודקים ומחליפים חיישני UVIS?' },
+  { title: 'בדיקת מאווררי הקירור', q: 'איך בודקים ומנקים את מאווררי הקירור של מודול הבאלסט?' },
+  { title: 'ניקוי אולטרסוני (אם מותקן)', q: 'איך עוצרים ומפעילים את הניקוי האולטרסוני?' },
+  { title: 'צפייה ביומן האירועים ואישור התראות', q: 'איך רואים את יומן האירועים ומאשרים התראות?' },
+];
 
 export function HowtoScreen({ procedures, unit }: { procedures: Procedure[]; unit: UnitProfile }) {
   return (
-    <ul className="space-y-2">
-      {procedures.map((p) => {
-        const notRelevant = p.condition === 'if_ultrasonic_installed' && unit.hasUltrasonicCleaner === false;
-        return (
-          <li key={p.key}>
-            <div className="row-iso flex min-h-16 items-center gap-3 rounded-xl border border-line bg-card px-4 py-3">
-              <span className="flex-1">
-                <span className="block font-semibold"><BidiText text={p.titleHe} /></span>
-                {p.condition === 'if_ultrasonic_installed' && (
-                  <span className="text-sm text-quiet">{notRelevant ? 'הנוהל לא רלוונטי ליחידה שלך' : 'רק אם מותקן'}</span>
-                )}
-              </span>
-              <RoleTag role={p.role} />
-            </div>
+    <div className="space-y-3">
+      {procedures.length > 0 && (
+        <ul className="space-y-2">
+          {procedures.map((p) => {
+            const notRelevant = p.condition === 'if_ultrasonic_installed' && unit.hasUltrasonicCleaner === false;
+            return (
+              <li key={p.key}>
+                <div className="row-iso flex min-h-16 items-center gap-3 rounded-xl border border-line bg-card px-4 py-3">
+                  <span className="flex-1">
+                    <span className="block font-semibold"><BidiText text={p.titleHe} /></span>
+                    {p.condition === 'if_ultrasonic_installed' && (
+                      <span className="text-sm text-quiet">{notRelevant ? 'הנוהל לא רלוונטי ליחידה שלך' : 'רק אם מותקן'}</span>
+                    )}
+                  </span>
+                  <RoleTag role={p.role} />
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <ul className="space-y-2">
+        {TOPICS.map((t) => (
+          <li key={t.title}>
+            <button
+              type="button"
+              onClick={() => go(`ask/${encodeURIComponent(t.q)}`)}
+              className="row-iso flex min-h-16 w-full items-center rounded-xl border border-line bg-card px-4 text-start font-semibold"
+            >
+              {t.title}
+              {t.ltr && (
+                <>
+                  {' '}
+                  <span dir="ltr" className="inline-block text-quiet">({t.ltr})</span>
+                </>
+              )}
+            </button>
           </li>
-        );
-      })}
-      <li className="row-iso pt-2 text-sm text-quiet">
-        {procedures.length === 0
-          ? 'הנהלים עוד לא נטענו לאפליקציה. הם ממתינים לאישור התוכן.'
-          : 'שלבי הנהלים ייטענו מהשרת אחרי אישור התוכן.'}
-      </li>
-    </ul>
-  );
-}
-
-export function AskScreen({ q, online }: { q: string; online: boolean }) {
-  return (
-    <div className="space-y-4">
-      <Card>
-        <div className="text-sm text-quiet">השאלה שלך</div>
-        <p className="row-iso mt-1 text-lg">{q ? <BidiText text={q} /> : '—'}</p>
-      </Card>
-      <Card>
-        <p className="row-iso">
-          {online
-            ? 'הצ׳אט יחובר לשרת ול־Gemini בשלב הבא של הבנייה. בינתיים אפשר להשתמש בכרטיסי התקלה.'
-            : 'הצ׳אט דורש רשת. כרטיסי התקלה זמינים גם בלי רשת.'}
-        </p>
-      </Card>
+        ))}
+      </ul>
+      <p className="row-iso text-sm text-quiet">כל נושא נפתח כתשובה מספר היצרן, עם מספרי עמודים ושער בטיחות לפני עבודה ביחידה.</p>
     </div>
   );
 }
 
-export function SettingsScreen({ userName, onSignOut }: { userName: string; onSignOut: () => void }) {
+function GeminiKeyCard({ token, userName }: { token: string; userName: string }) {
+  const [status, setStatus] = useState<AssistStatus | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [key, setKey] = useState('');
+  const [code, setCode] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const load = useCallback(() => {
+    assist<AssistStatus>(token, { action: 'status' })
+      .then((s) => {
+        setStatus(s);
+        setLoadError(null);
+      })
+      .catch((e) => setLoadError(e instanceof AuthError ? 'צריך להיכנס מחדש עם קוד הצוות.' : 'אין חיבור לשרת.'));
+  }, [token]);
+
+  useEffect(load, [load]);
+  useEffect(() => {
+    // the manual becomes searchable in the background after the key is saved
+    if (status?.geminiKey === 'set' && status.searchable < status.chunks) {
+      const t = window.setTimeout(load, 5000);
+      return () => window.clearTimeout(t);
+    }
+  }, [status, load]);
+
+  const save = async () => {
+    setSaving(true);
+    setMsg(null);
+    try {
+      const r = await assist<{ ok: boolean; reason?: string; keyHint?: string }>(token, { action: 'set_key', key: key.trim(), code: code.trim(), name: userName });
+      if (r.ok) {
+        setMsg({ ok: true, text: 'המפתח נשמר בשרת. הספר נטען לחיפוש ברקע, זה לוקח כדקה.' });
+        setKey('');
+        setCode('');
+        load();
+      } else if (r.reason === 'wrong_code') setMsg({ ok: false, text: 'קוד הצוות שגוי.' });
+      else if (r.reason === 'bad_format') setMsg({ ok: false, text: 'זה לא נראה כמו מפתח Gemini. הוא מתחיל בדרך כלל ב־AIza.' });
+      else setMsg({ ok: false, text: 'Google דחתה את המפתח. בדוק שהעתקת אותו במלואו ושהוא פעיל.' });
+    } catch {
+      setMsg({ ok: false, text: 'השרת לא ענה. נסה שוב.' });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Card className="space-y-3">
+      <div>
+        <span className="block font-semibold">
+          מפתח <span dir="ltr" className="inline-block">Gemini</span> (לצ׳אט, צילום וקול)
+        </span>
+        <span className="text-sm text-quiet">מוזן פעם אחת בידי מני. נשמר רק בשרת, לא בטלפון.</span>
+      </div>
+
+      {loadError && <p className="row-iso text-sm text-warn">{loadError}</p>}
+      {status && (
+        <ul className="space-y-1 text-sm">
+          <li className="row-iso">
+            מצב המפתח:{' '}
+            {status.geminiKey === 'set' ? (
+              <span className="text-ok">
+                מוגדר <span dir="ltr" className="inline-block">{status.keyHint}</span>
+              </span>
+            ) : (
+              <span className="text-warn">לא הוזן</span>
+            )}
+          </li>
+          <li className="row-iso">
+            ספר היצרן לחיפוש:{' '}
+            <span dir="ltr" className="inline-block">
+              {status.searchable} / {status.chunks}
+            </span>{' '}
+            קטעים
+            {status.geminiKey === 'set' && status.searchable < status.chunks && <span className="text-quiet"> · נטען…</span>}
+          </li>
+          <li className="row-iso text-quiet">
+            מגבלה: <span dir="ltr" className="inline-block">{status.dailyLimit}</span> שאלות ביום לכל טלפון
+          </li>
+        </ul>
+      )}
+
+      {status?.keySource !== 'env' && (
+        <div className="space-y-2">
+          <label className="block">
+            <span className="mb-1 block text-sm">{status?.geminiKey === 'set' ? 'החלפת מפתח' : 'המפתח'}</span>
+            <input
+              value={key}
+              onChange={(e) => setKey(e.target.value)}
+              dir="ltr"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="AIza…"
+              className="min-h-12 w-full rounded-lg border border-line bg-bg px-3 font-mono text-ink"
+            />
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-sm">קוד הצוות (לאישור)</span>
+            <input
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              type="password"
+              autoComplete="off"
+              className="min-h-12 w-full rounded-lg border border-line bg-bg px-3 text-ink"
+            />
+          </label>
+          <PrimaryButton disabled={saving || key.trim().length < 20 || !code.trim()} onClick={save}>
+            {saving ? 'בודק את המפתח…' : 'שמור מפתח'}
+          </PrimaryButton>
+          <p className="row-iso text-xs text-quiet">
+            מפתח חדש: <span dir="ltr" className="inline-block">aistudio.google.com/apikey</span> ← Create API key
+          </p>
+        </div>
+      )}
+      {msg && <p className={`row-iso text-sm ${msg.ok ? 'text-ok' : 'text-warn'}`}>{msg.text}</p>}
+    </Card>
+  );
+}
+
+export function SettingsScreen({ userName, token, onSignOut }: { userName: string; token: string; onSignOut: () => void }) {
   const [hc, setHc] = useState(() => readLocal('uv.highContrast') === '1');
   return (
     <div className="space-y-4">
+      <GeminiKeyCard token={token} userName={userName} />
       <Card>
         <div className="text-sm text-quiet">שם ביומן</div>
         <div className="mt-1 text-lg">{userName}</div>

@@ -3,7 +3,7 @@ import { Card, Ltr, PrimaryButton, RoleTag, SourceDrawer, VerificationTag } from
 import { BidiText } from '../components/BidiText';
 import { safetyGateLabel, severityLabel } from '../lib/labels';
 import { go } from '../lib/router';
-import type { FaultTree, FaultTreeStep, SafetyGate, SourceDocument } from '../types/content';
+import type { EventCode, FaultTree, FaultTreeStep, SafetyGate, SourceDocument } from '../types/content';
 
 type Phase = { kind: 'intro' } | { kind: 'step'; id: string } | { kind: 'resolved' } | { kind: 'stop' };
 
@@ -13,7 +13,7 @@ function severityTone(tree: FaultTree): string {
   return 'border-line bg-card-2 text-ink';
 }
 
-function SafetyGateCheck({ gate, onConfirmed }: { gate: Exclude<SafetyGate, 'none'>; onConfirmed: () => void }) {
+export function SafetyGateCheck({ gate, onConfirmed }: { gate: Exclude<SafetyGate, 'none'>; onConfirmed: () => void }) {
   const info = safetyGateLabel[gate];
   const [checked, setChecked] = useState<boolean[]>(() => info.checks.map(() => false));
   const all = checked.every(Boolean);
@@ -103,12 +103,53 @@ function StepView({
   );
 }
 
-export function FaultCardScreen({ tree, documents }: { tree: FaultTree | undefined; documents: SourceDocument[] }) {
+// Code without an approved step-by-step tree yet: show what the code means, and answer "what to do" from the manual.
+function CodeCard({ ec, documents }: { ec: EventCode; documents: SourceDocument[] }) {
+  const deviation = ['dose', 'uvt', 'flow', 'lamp'].includes(ec.category);
+  const d = documents.find((x) => x.id === ec.source.documentId);
+  const question = `קוד ${ec.code} "${ec.eventLogText}" מופיע במסך. מה עושים, צעד אחר צעד?`;
+  return (
+    <div className="space-y-4">
+      {deviation && (
+        <div className="row-iso rounded-xl border-2 border-danger/60 bg-danger/10 p-4 text-danger">
+          אם עברו מים בזמן התקלה: קודם כל דגימת מים לבדיקת מעבדה, לפי נוהל האתר.
+        </div>
+      )}
+      <Card className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <Ltr className="font-mono text-sm text-quiet">{ec.eventLogText}</Ltr>
+          <VerificationTag status={ec.source.verification} />
+        </div>
+        <p className="row-iso text-xl font-semibold">
+          <BidiText text={ec.nameHe} />
+        </p>
+        <p className="row-iso">
+          <BidiText text={ec.meaningHe} />
+        </p>
+        <p className="row-iso text-sm text-quiet">חומרה: {severityLabel[ec.severity]}</p>
+        <SourceDrawer source={ec.source} docTitle={d ? `${d.code} ${d.revision}` : undefined} />
+      </Card>
+      <PrimaryButton onClick={() => go(`ask/${encodeURIComponent(question)}`)}>מה עושים? (תשובה מספר היצרן)</PrimaryButton>
+      <p className="row-iso text-sm text-quiet">כרטיס צעד־אחר־צעד מאושר לקוד הזה עוד לא נכתב. התשובה תיבנה מפרק 11 בספר, עם מספרי עמודים.</p>
+    </div>
+  );
+}
+
+export function FaultCardScreen({
+  tree,
+  documents,
+  eventCode,
+}: {
+  tree: FaultTree | undefined;
+  documents: SourceDocument[];
+  eventCode?: EventCode;
+}) {
   const [phase, setPhase] = useState<Phase>({ kind: 'intro' });
   const [path, setPath] = useState<string[]>([]);
 
   const ordered = useMemo(() => (tree ? [...tree.steps].sort((a, b) => a.order - b.order) : []), [tree]);
 
+  if (!tree && eventCode) return <CodeCard ec={eventCode} documents={documents} />;
   if (!tree) {
     return (
       <Card>

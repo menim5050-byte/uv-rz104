@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { BidiText } from '../components/BidiText';
+import { ScreenPhoto } from '../components/ScreenPhoto';
 import { Ltr } from '../components/ui';
 import { categoryLabel, categoryOrder } from '../lib/labels';
 import { go } from '../lib/router';
@@ -12,12 +13,13 @@ function matches(ec: EventCode, q: string): boolean {
   return ec.eventLogText.toLowerCase().includes(t) || ec.nameHe.includes(q.trim());
 }
 
-export function FaultListScreen({ codes }: { codes: EventCode[] }) {
+export function FaultListScreen({ codes, token, online }: { codes: EventCode[]; token: string; online: boolean }) {
   const [q, setQ] = useState('');
   const filtered = useMemo(() => codes.filter((c) => matches(c, q)), [codes, q]);
 
   return (
     <div className="space-y-4">
+      <ScreenPhoto token={token} codes={codes} online={online} />
       <input
         value={q}
         onChange={(e) => setQ(e.target.value)}
@@ -34,7 +36,7 @@ export function FaultListScreen({ codes }: { codes: EventCode[] }) {
 
       {codes.length > 0 && filtered.length === 0 && (
         <p className="row-iso rounded-lg border border-line bg-card p-4 text-quiet">
-          לא נמצא קוד תואם. צלם את המסך או שאל בצ'אט.
+          לא נמצא קוד תואם. בדוק שוב את המספר שעל מסך הבקר.
         </p>
       )}
 
@@ -57,7 +59,7 @@ export function FaultListScreen({ codes }: { codes: EventCode[] }) {
                       <span className="block font-semibold"><BidiText text={c.nameHe} /></span>
                       <Ltr className="text-sm text-quiet">{c.eventLogText}</Ltr>
                     </span>
-                    {c.coverage === 'mapped' && <span className="text-xs text-quiet">שיוך</span>}
+                    {c.source.verification !== 'verified' && <span className="text-xs text-quiet">לאימות</span>}
                   </button>
                 </li>
               ))}
