@@ -2,7 +2,7 @@
 // Every call needs a one-time admin token (x-admin-nonce) whose hash was placed in admin_tokens.
 // Actions: load_chunks, load_codes, embed, set_version, test_token, status.
 import { adminNonceValid, serviceClient } from '../_shared/auth.ts';
-import { embedMissing, geminiKey } from '../_shared/gemini.ts';
+import { embed, embedMissing, GeminiError, geminiKey } from '../_shared/gemini.ts';
 import { codeVersion, corsHeaders, json, tokenSecret } from '../_shared/http.ts';
 import { signToken } from '../_shared/token.ts';
 
@@ -15,7 +15,7 @@ Deno.serve(async (req) => {
   try {
     const db = serviceClient();
     if (!(await adminNonceValid(db, req))) return json(req, { error: 'unauthorized' }, 401);
-    const body = (await req.json()) as { action?: string; rows?: Row[]; limit?: number; version?: string; deviceId?: string };
+    const body = (await req.json()) as { action?: string; rows?: Row[]; limit?: number; version?: string; deviceId?: string; key?: string };
 
     switch (body.action) {
       case 'load_chunks': {
@@ -42,6 +42,16 @@ Deno.serve(async (req) => {
         const { error } = await db.from('content_meta').upsert({ id: 1, version: body.version, updated_at: new Date().toISOString() });
         if (error) throw error;
         return json(req, { ok: true, version: body.version });
+      }
+      case 'check_key': {
+        // test only: runs the same Google check as set_key and reports the result; never stores or logs the key
+        const k = String(body.key ?? '').replace(/\s+/g, '');
+        try {
+          await embed(k, 'בדיקת מפתח', 'RETRIEVAL_QUERY');
+          return json(req, { ok: true, problem: null });
+        } catch (e) {
+          return json(req, { ok: false, problem: e instanceof GeminiError ? e.problem : 'service', status: e instanceof GeminiError ? e.status : 0, reason: e instanceof GeminiError ? e.reason : '' });
+        }
       }
       case 'test_token': {
         // short-lived app token for end-to-end testing (15 minutes)

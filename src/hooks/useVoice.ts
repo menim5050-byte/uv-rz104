@@ -1,6 +1,8 @@
 import { useCallback, useRef, useState } from 'react';
 import { assist } from '../lib/api';
 import { blobToBase64 } from '../lib/media';
+import { problemText } from '../lib/problems';
+import type { AssistProblem } from '../types/content';
 
 // Voice question: the phone's own Hebrew speech recognition when it has one,
 // otherwise a short recording that the server turns into text.
@@ -83,7 +85,7 @@ export function useVoice(token: string, onText: (text: string) => void) {
             mimeType: blob.type,
           });
           if (res.status === 'ok' && res.text) onText(res.text);
-          else if (res.status === 'no_key') setError('מפתח Gemini עוד לא הוזן (הגדרות).');
+          else if (res.status in problemText) setError(problemText[res.status as AssistProblem]);
           else setError('לא הצלחתי להבין את ההקלטה. נסה שוב או הקלד.');
         } catch {
           setError('השרת לא ענה. נסה שוב.');

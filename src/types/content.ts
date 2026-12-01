@@ -170,7 +170,7 @@ export interface ScreenReading {
 }
 
 // Answers from the assist server function.
-export type AssistProblem = 'limit_reached' | 'no_key' | 'key_invalid' | 'busy';
+export type AssistProblem = 'limit_reached' | 'no_key' | 'key_invalid' | 'key_permission' | 'quota' | 'service';
 export type AnswerSource = SourceRef & { section?: string };
 
 export interface AskAnswer {

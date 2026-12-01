@@ -3,18 +3,37 @@
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 
 const API = 'https://generativelanguage.googleapis.com/v1beta';
-export const EMBED_MODEL = 'gemini-embedding-001';
+// gemini-embedding-2 is the current stable embedding model. Older models were reported to reject the new
+// "AQ." auth keys (401 ACCESS_TOKEN_TYPE_UNSUPPORTED), so the newest model is used; gemini-embedding-001 only
+// if the newer one does not exist (404). Documents and questions always go through the same choice.
+export const EMBED_MODEL = 'gemini-embedding-2';
+const EMBED_FALLBACK = 'gemini-embedding-001';
 export const EMBED_DIM = 768;
-// Stable Flash models, newest first. A 404 moves to the next one.
-const GEN_MODELS = ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-2.5-flash'];
+// Stable Flash models, newest first. A 404 moves to the next one. (2.x models are retired.)
+const GEN_MODELS = ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash'];
 let workingModel: string | null = null;
 
+// What went wrong with a Gemini call, in terms the app can explain:
+//   key_invalid    – Google does not accept the key (wrong, deleted, or not a Gemini key)
+//   key_permission – the key is real but may not call the Gemini API (API disabled, key restricted, blocked, region)
+//   quota          – the key works but its quota / rate limit is used up
+//   service        – Google's service failed or did not answer
+//   request        – our request was wrong (should not happen; logged)
+export type GeminiProblem = 'key_invalid' | 'key_permission' | 'quota' | 'service' | 'request';
+
 export class GeminiError extends Error {
-  constructor(message: string, public status: number) {
+  constructor(message: string, public status: number, public apiStatus = '', public reason = '') {
     super(message);
   }
+  get problem(): GeminiProblem {
+    if (this.status === 429 || this.apiStatus === 'RESOURCE_EXHAUSTED') return 'quota';
+    if (this.status >= 500 || this.status === 0) return 'service';
+    if (this.reason === 'API_KEY_INVALID' || this.status === 401 || this.apiStatus === 'UNAUTHENTICATED') return 'key_invalid';
+    if (this.status === 403 || this.apiStatus === 'PERMISSION_DENIED' || this.apiStatus === 'FAILED_PRECONDITION') return 'key_permission';
+    return 'request';
+  }
   get keyProblem(): boolean {
-    return this.status === 401 || this.status === 403 || /API key|API_KEY|permission/i.test(this.message);
+    return this.problem === 'key_invalid' || this.problem === 'key_permission';
   }
 }
 
@@ -26,14 +45,51 @@ export async function geminiKey(db: SupabaseClient): Promise<{ key: string; sour
 }
 
 async function post(path: string, key: string, body: unknown): Promise<Record<string, unknown>> {
-  const res = await fetch(`${API}/${path}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-    body: JSON.stringify(body),
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${API}/${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new GeminiError('network error reaching Gemini', 0);
+  }
   const text = await res.text();
-  if (!res.ok) throw new GeminiError(text.slice(0, 600), res.status);
+  if (!res.ok) {
+    let apiStatus = '';
+    let reason = '';
+    let message = text;
+    try {
+      const e = (JSON.parse(text) as { error?: { status?: string; message?: string; details?: { reason?: string }[] } }).error;
+      apiStatus = e?.status ?? '';
+      reason = e?.details?.find((d) => d.reason)?.reason ?? '';
+      message = e?.message ?? text;
+    } catch {
+      // not JSON: keep the raw text
+    }
+    // never let the key reach a log line
+    message = message.split(key).join('[key]').slice(0, 300);
+    throw new GeminiError(message, res.status, apiStatus, reason);
+  }
   return JSON.parse(text);
+}
+
+async function embedShapes(key: string, model: string, shapes: Record<string, unknown>[]): Promise<number[]> {
+  let last: unknown = null;
+  for (const body of shapes) {
+    try {
+      const r = await post(`models/${model}:embedContent`, key, body);
+      const values = (r.embedding as { values?: number[] } | undefined)?.values;
+      if (!Array.isArray(values) || values.length !== EMBED_DIM) throw new GeminiError('bad embedding size', 502);
+      return values;
+    } catch (e) {
+      last = e;
+      // only a rejected request shape tries the next shape; key, quota, service and 404 errors go up
+      if (!(e instanceof GeminiError && e.problem === 'request' && e.status !== 404)) throw e;
+    }
+  }
+  throw last;
 }
 
 export async function embed(
@@ -42,20 +98,23 @@ export async function embed(
   taskType: 'RETRIEVAL_DOCUMENT' | 'RETRIEVAL_QUERY',
   title?: string,
 ): Promise<number[]> {
-  const cfg = { taskType, outputDimensionality: EMBED_DIM, ...(title && taskType === 'RETRIEVAL_DOCUMENT' ? { title } : {}) };
-  const content = { parts: [{ text: text.slice(0, 8000) }] };
-  let r: Record<string, unknown>;
+  const t = text.slice(0, 8000);
+  // gemini-embedding-2 takes the task inside the text (documented prefixes)
+  const prefixed = taskType === 'RETRIEVAL_QUERY' ? `task: question answering | query: ${t}` : `title: ${title || 'none'} | text: ${t}`;
   try {
-    r = await post(`models/${EMBED_MODEL}:embedContent`, key, { content, embedContentConfig: cfg });
+    return await embedShapes(key, EMBED_MODEL, [
+      { model: `models/${EMBED_MODEL}`, content: { parts: [{ text: prefixed }] }, output_dimensionality: EMBED_DIM },
+      { content: { parts: [{ text: prefixed }] }, embedContentConfig: { outputDimensionality: EMBED_DIM } },
+    ]);
   } catch (e) {
-    // older request shape (top-level fields), in case the config object is not accepted
-    if (e instanceof GeminiError && e.status === 400 && !e.keyProblem) {
-      r = await post(`models/${EMBED_MODEL}:embedContent`, key, { model: `models/${EMBED_MODEL}`, content, ...cfg });
-    } else throw e;
+    if (!(e instanceof GeminiError && e.status === 404)) throw e;
   }
-  const values = (r.embedding as { values?: number[] } | undefined)?.values;
-  if (!Array.isArray(values) || values.length !== EMBED_DIM) throw new GeminiError('bad embedding size', 502);
-  return values;
+  const cfg = { taskType, outputDimensionality: EMBED_DIM, ...(title && taskType === 'RETRIEVAL_DOCUMENT' ? { title } : {}) };
+  const content = { parts: [{ text: t }] };
+  return embedShapes(key, EMBED_FALLBACK, [
+    { content, embedContentConfig: cfg },
+    { model: `models/${EMBED_FALLBACK}`, content, ...cfg },
+  ]);
 }
 
 type Part = { text: string } | { inlineData: { mimeType: string; data: string } };
@@ -87,7 +146,7 @@ export async function generateJson<T>(
       return { model, data: JSON.parse(text) as T };
     } catch (e) {
       last = e;
-      const modelMissing = e instanceof GeminiError && (e.status === 404 || (e.status === 400 && /model/i.test(e.message) && !e.keyProblem));
+      const modelMissing = e instanceof GeminiError && (e.status === 404 || (e.problem === 'request' && /model/i.test(e.message)));
       if (!modelMissing) throw e;
     }
   }
@@ -111,8 +170,9 @@ export async function embedMissing(db: SupabaseClient, key: string, limit = 120)
         done++;
       } catch (e) {
         failed++;
-        if (e instanceof GeminiError && e.keyProblem) throw e;
-        console.error('embed', row.id, e);
+        // key or quota problems stop the whole job; other errors skip one chunk
+        if (e instanceof GeminiError && (e.keyProblem || e.problem === 'quota')) throw e;
+        console.error('embed', row.id, e instanceof GeminiError ? `${e.problem} ${e.status} ${e.reason}` : e);
       }
     }
   };

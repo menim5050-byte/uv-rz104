@@ -69,6 +69,14 @@ export function HowtoScreen({ procedures, unit }: { procedures: Procedure[]; uni
   );
 }
 
+const KEY_ERRORS: Record<string, string> = {
+  wrong_code: 'קוד הצוות שגוי.',
+  bad_format: 'זה לא נראה כמו מפתח מלא. העתק מ־Google AI Studio את כל המפתח, בלי רווחים או מירכאות.',
+  key_invalid: 'Google לא מכירה את המפתח. העתק אותו שוב במלואו מ־Google AI Studio, או צור מפתח חדש.',
+  key_permission: 'Google מכירה את המפתח, אבל אין לו הרשאה ל־Gemini API. ב־AI Studio בדוק שהמפתח פעיל ומוגבל ל־Gemini API בלבד.',
+  service: 'השירות של Google לא ענה, ולכן המפתח לא נבדק ולא נשמר. נסה שוב בעוד כמה דקות.',
+};
+
 function GeminiKeyCard({ token, userName }: { token: string; userName: string }) {
   const [status, setStatus] = useState<AssistStatus | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -95,19 +103,29 @@ function GeminiKeyCard({ token, userName }: { token: string; userName: string })
     }
   }, [status, load]);
 
+  // keys are often pasted with a space, line break or quotes: remove them
+  const cleanKey = key.replace(/\s+/g, '').replace(/^["']+|["']+$/g, '');
+
   const save = async () => {
     setSaving(true);
     setMsg(null);
     try {
-      const r = await assist<{ ok: boolean; reason?: string; keyHint?: string }>(token, { action: 'set_key', key: key.trim(), code: code.trim(), name: userName });
+      const r = await assist<{ ok: boolean; reason?: string; keyHint?: string; warning?: 'quota' }>(token, {
+        action: 'set_key',
+        key: cleanKey,
+        code: code.trim(),
+        name: userName,
+      });
       if (r.ok) {
-        setMsg({ ok: true, text: 'המפתח נשמר בשרת. הספר נטען לחיפוש ברקע, זה לוקח כדקה.' });
+        setMsg(
+          r.warning === 'quota'
+            ? { ok: true, text: 'המפתח תקין ונשמר, אבל המכסה שלו ב־Google נגמרה כרגע. הצ׳אט יעבוד כשהמכסה תתחדש.' }
+            : { ok: true, text: 'המפתח נבדק מול Google ונשמר בשרת. הספר נטען לחיפוש ברקע, זה לוקח כדקה.' },
+        );
         setKey('');
         setCode('');
         load();
-      } else if (r.reason === 'wrong_code') setMsg({ ok: false, text: 'קוד הצוות שגוי.' });
-      else if (r.reason === 'bad_format') setMsg({ ok: false, text: 'זה לא נראה כמו מפתח Gemini. הוא מתחיל בדרך כלל ב־AIza.' });
-      else setMsg({ ok: false, text: 'Google דחתה את המפתח. בדוק שהעתקת אותו במלואו ושהוא פעיל.' });
+      } else setMsg({ ok: false, text: KEY_ERRORS[r.reason ?? ''] ?? KEY_ERRORS.service });
     } catch {
       setMsg({ ok: false, text: 'השרת לא ענה. נסה שוב.' });
     } finally {
@@ -161,7 +179,7 @@ function GeminiKeyCard({ token, userName }: { token: string; userName: string })
               dir="ltr"
               autoComplete="off"
               spellCheck={false}
-              placeholder="AIza…"
+              placeholder="הדבק כאן את המפתח (למשל AQ.…)"
               className="min-h-12 w-full rounded-lg border border-line bg-bg px-3 font-mono text-ink"
             />
           </label>
@@ -175,11 +193,11 @@ function GeminiKeyCard({ token, userName }: { token: string; userName: string })
               className="min-h-12 w-full rounded-lg border border-line bg-bg px-3 text-ink"
             />
           </label>
-          <PrimaryButton disabled={saving || key.trim().length < 20 || !code.trim()} onClick={save}>
-            {saving ? 'בודק את המפתח…' : 'שמור מפתח'}
+          <PrimaryButton disabled={saving || cleanKey.length < 20 || !code.trim()} onClick={save}>
+            {saving ? 'בודק את המפתח מול Google…' : 'בדוק ושמור מפתח'}
           </PrimaryButton>
           <p className="row-iso text-xs text-quiet">
-            מפתח חדש: <span dir="ltr" className="inline-block">aistudio.google.com/apikey</span> ← Create API key
+            מפתח חדש: <span dir="ltr" className="inline-block">aistudio.google.com/apikey</span> ← Create API key. מפתחות חדשים מתחילים ב־<span dir="ltr" className="inline-block">AQ.</span>
           </p>
         </div>
       )}

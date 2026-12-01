@@ -296,22 +296,33 @@ async function status(req: Request, db: SupabaseClient) {
   });
 }
 
+// Gemini keys: AI Studio now issues authorization keys ("AQ." + token, may contain dots);
+// older standard keys started with "AIza". No prefix is required: Google itself decides below.
+const KEY_FORMAT = /^[A-Za-z0-9._~+/=-]{20,2048}$/;
+
 async function setKey(req: Request, db: SupabaseClient, body: Row) {
   const code = String(body.code ?? '').trim();
-  const newKey = String(body.key ?? '').trim();
+  const newKey = String(body.key ?? '').replace(/\s+/g, '').replace(/^["']+|["']+$/g, '');
   const name = String(body.name ?? '').slice(0, 80);
   if (!safeEqualText(code, requireEnv('ACCESS_CODE'))) return json(req, { ok: false, reason: 'wrong_code' });
-  if (!/^[A-Za-z0-9_\-]{20,200}$/.test(newKey)) return json(req, { ok: false, reason: 'bad_format' });
+  if (!KEY_FORMAT.test(newKey)) return json(req, { ok: false, reason: 'bad_format' });
+
+  // real check against Google: the same embedding call the manual search needs
+  let warning: 'quota' | undefined;
   try {
     await embed(newKey, 'בדיקת מפתח', 'RETRIEVAL_QUERY');
   } catch (e) {
-    console.error('set_key test', e);
-    return json(req, { ok: false, reason: 'key_rejected' });
+    const problem = e instanceof GeminiError ? e.problem : 'service';
+    // log the kind of failure only, never the key
+    console.error('set_key check failed', problem, e instanceof GeminiError ? `${e.status} ${e.apiStatus} ${e.reason}` : '');
+    if (problem === 'quota') warning = 'quota'; // the key authenticated; only its quota is used up
+    else return json(req, { ok: false, reason: problem === 'request' ? 'service' : problem });
   }
+
   const { error } = await db.from('app_settings').upsert({ key: 'gemini_api_key', value: newKey, updated_by: name, updated_at: new Date().toISOString() });
   if (error) throw error;
-  background(embedMissing(db, newKey, 300));
-  return json(req, { ok: true, keyHint: `…${newKey.slice(-4)}` });
+  if (!warning) background(embedMissing(db, newKey, 300));
+  return json(req, { ok: true, keyHint: `…${newKey.slice(-4)}`, warning });
 }
 
 // ---------------------------------------------------------------- entry
@@ -334,13 +345,16 @@ Deno.serve(async (req) => {
       if (body.action === 'read_screen') return await readScreen(req, db, k.key, body);
       if (body.action === 'transcribe') return await transcribe(req, k.key, body);
     } catch (e) {
-      if (e instanceof GeminiError && e.keyProblem) return json(req, { status: 'key_invalid' });
-      if (e instanceof GeminiError && e.status === 429) return json(req, { status: 'busy' });
+      if (e instanceof GeminiError && e.problem !== 'request') {
+        console.error('assist gemini', body.action, e.problem, e.status, e.apiStatus, e.reason);
+        // key_invalid | key_permission | quota | service
+        return json(req, { status: e.problem });
+      }
       throw e;
     }
     return json(req, { error: 'bad_request' }, 400);
   } catch (err) {
-    console.error('assist', err);
+    console.error('assist', err instanceof GeminiError ? `${err.problem} ${err.status} ${err.message}` : err);
     return json(req, { error: 'server' }, 500);
   }
 });

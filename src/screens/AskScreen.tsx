@@ -4,6 +4,7 @@ import { AskBar } from '../components/AskBar';
 import { Card, PrimaryButton, RoleTag, SourceDrawer } from '../components/ui';
 import { assist, AuthError } from '../lib/api';
 import { go } from '../lib/router';
+import { keyProblems, problemText } from '../lib/problems';
 import { getDeviceId } from '../lib/storage';
 import type { AskAnswer, SafetyGate, SourceDocument } from '../types/content';
 import { SafetyGateCheck } from './FaultCardScreen';
@@ -93,26 +94,11 @@ function Answer({
   gatesDone: number;
   onGate: () => void;
 }) {
-  if (a.status === 'no_key' || a.status === 'key_invalid') {
+  if (a.status !== 'answered' && a.status !== 'not_found') {
     return (
       <Card className="space-y-3">
-        <p className="row-iso text-lg">{a.status === 'no_key' ? 'מפתח Gemini עוד לא הוזן.' : 'מפתח Gemini לא תקין.'}</p>
-        <p className="row-iso text-quiet">מני מזין אותו פעם אחת: הגדרות ← מפתח Gemini.</p>
-        <PrimaryButton onClick={() => go('settings')}>להגדרות</PrimaryButton>
-      </Card>
-    );
-  }
-  if (a.status === 'limit_reached') {
-    return (
-      <Card>
-        <p className="row-iso">הגעת למגבלת השאלות היומית במכשיר הזה. כרטיסי התקלה ממשיכים לעבוד.</p>
-      </Card>
-    );
-  }
-  if (a.status === 'busy') {
-    return (
-      <Card>
-        <p className="row-iso">השירות עמוס כרגע. נסה שוב בעוד דקה.</p>
+        <p className="row-iso text-lg">{problemText[a.status]}</p>
+        {keyProblems.includes(a.status) && <PrimaryButton onClick={() => go('settings')}>להגדרות</PrimaryButton>}
       </Card>
     );
   }

@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { assist, AuthError } from '../lib/api';
 import { photoToJpegBase64 } from '../lib/media';
+import { problemText } from '../lib/problems';
 import { go } from '../lib/router';
 import { getDeviceId } from '../lib/storage';
 import type { EventCode, ScreenReadResult, ScreenReading } from '../types/content';
@@ -23,10 +24,8 @@ export function ScreenPhoto({ token, codes, online }: { token: string; codes: Ev
       const imageBase64 = await photoToJpegBase64(file);
       const res = await assist<ScreenReadResult>(token, { action: 'read_screen', imageBase64, mimeType: 'image/jpeg', deviceId: getDeviceId() });
       if (res.status === 'ok' && res.reading) setReading(res.reading);
-      else if (res.status === 'no_key') setError('מפתח Gemini עוד לא הוזן. הגדרות ← מפתח Gemini.');
-      else if (res.status === 'key_invalid') setError('מפתח Gemini לא תקין. הגדרות ← מפתח Gemini.');
-      else if (res.status === 'limit_reached') setError('הגעת למגבלת השאלות היומית. אפשר לבחור את הקוד מהרשימה.');
-      else setError('השירות עמוס כרגע. נסה שוב בעוד דקה.');
+      else if (res.status !== 'ok') setError(problemText[res.status]);
+      else setError(problemText.service);
     } catch (e) {
       setError(e instanceof AuthError ? 'צריך להיכנס מחדש עם קוד הצוות.' : 'לא הצלחתי לשלוח את התמונה. בדוק חיבור ונסה שוב.');
     } finally {
