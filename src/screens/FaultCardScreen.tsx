@@ -1,0 +1,220 @@
+import { useMemo, useState } from 'react';
+import { Card, Ltr, PrimaryButton, RoleTag, SourceDrawer, VerificationTag } from '../components/ui';
+import { BidiText } from '../components/BidiText';
+import { safetyGateLabel, severityLabel } from '../lib/labels';
+import { go } from '../lib/router';
+import type { FaultTree, FaultTreeStep, SafetyGate, SourceDocument } from '../types/content';
+
+type Phase = { kind: 'intro' } | { kind: 'step'; id: string } | { kind: 'resolved' } | { kind: 'stop' };
+
+function severityTone(tree: FaultTree): string {
+  if (tree.severity === 'shutdown') return 'border-danger/60 bg-danger/10 text-danger';
+  if (tree.severity === 'warning') return 'border-warn/60 bg-warn/10 text-warn';
+  return 'border-line bg-card-2 text-ink';
+}
+
+function SafetyGateCheck({ gate, onConfirmed }: { gate: Exclude<SafetyGate, 'none'>; onConfirmed: () => void }) {
+  const info = safetyGateLabel[gate];
+  const [checked, setChecked] = useState<boolean[]>(() => info.checks.map(() => false));
+  const all = checked.every(Boolean);
+  return (
+    <Card className="border-warn/60">
+      <h3 className="mb-1 text-lg font-bold text-warn">לפני שממשיכים: {info.title}</h3>
+      <p className="mb-3 text-sm text-quiet">סמן כל שורה רק אחרי שבדקת אותה בפועל.</p>
+      <ul className="space-y-2">
+        {info.checks.map((c, i) => (
+          <li key={c}>
+            <label className="row-iso flex min-h-12 items-center gap-3 rounded-lg bg-bg/40 px-3">
+              <input
+                type="checkbox"
+                className="size-6 accent-accent"
+                checked={checked[i]}
+                onChange={(e) => setChecked((prev) => prev.map((v, j) => (j === i ? e.target.checked : v)))}
+              />
+              <span>{c}</span>
+            </label>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-4">
+        <PrimaryButton disabled={!all} onClick={onConfirmed}>
+          בדקתי, ממשיכים
+        </PrimaryButton>
+      </div>
+    </Card>
+  );
+}
+
+function StepView({
+  step,
+  index,
+  total,
+  docTitle,
+  onNext,
+}: {
+  step: FaultTreeStep;
+  index: number;
+  total: number;
+  docTitle?: string;
+  onNext: (answer: 'yes' | 'no' | 'next') => void;
+}) {
+  const [gateOk, setGateOk] = useState(step.safetyGate === 'none');
+
+  return (
+    <div className="space-y-4">
+      <div className="row-iso flex items-center justify-between text-sm text-quiet">
+        <span>
+          שלב {index} מתוך {total}
+        </span>
+        <span className="flex items-center gap-2">
+          <VerificationTag status={step.source.verification} />
+          <RoleTag role={step.role} />
+        </span>
+      </div>
+
+      {!gateOk && step.safetyGate !== 'none' ? (
+        <SafetyGateCheck gate={step.safetyGate} onConfirmed={() => setGateOk(true)} />
+      ) : (
+        <Card>
+          {step.isSettingCheck && (
+            <p className="row-iso mb-3 rounded-lg border border-accent/50 bg-accent/10 p-2 text-sm">
+              זו בדיקה מול ערך האתר המאושר. לא משנים הגדרה כדי שהתראה תיעלם.
+            </p>
+          )}
+          <p className="row-iso text-xl leading-relaxed"><BidiText text={step.instructionHe} /></p>
+          {step.checkQuestionHe && <p className="row-iso mt-4 text-lg font-semibold"><BidiText text={step.checkQuestionHe} /></p>}
+
+          <div className="mt-5 grid gap-3">
+            {step.answerType === 'yes_no' ? (
+              <div className="grid grid-cols-2 gap-3">
+                <PrimaryButton onClick={() => onNext('yes')}>כן</PrimaryButton>
+                <PrimaryButton tone="plain" onClick={() => onNext('no')}>
+                  לא
+                </PrimaryButton>
+              </div>
+            ) : (
+              <PrimaryButton onClick={() => onNext('next')}>המשך</PrimaryButton>
+            )}
+          </div>
+          <SourceDrawer source={step.source} docTitle={docTitle} />
+        </Card>
+      )}
+    </div>
+  );
+}
+
+export function FaultCardScreen({ tree, documents }: { tree: FaultTree | undefined; documents: SourceDocument[] }) {
+  const [phase, setPhase] = useState<Phase>({ kind: 'intro' });
+  const [path, setPath] = useState<string[]>([]);
+
+  const ordered = useMemo(() => (tree ? [...tree.steps].sort((a, b) => a.order - b.order) : []), [tree]);
+
+  if (!tree) {
+    return (
+      <Card>
+        <p className="row-iso text-lg">אין עדיין עץ לקוד הזה.</p>
+        <p className="row-iso mt-2 text-quiet">פתח את פרק 11 בספר, או שאל בצ'אט.</p>
+      </Card>
+    );
+  }
+
+  const docTitle = (id: string) => {
+    const d = documents.find((x) => x.id === id);
+    return d ? `${d.code} ${d.revision}` : undefined;
+  };
+
+  const goTo = (target: string | undefined, fromId?: string) => {
+    if (fromId) setPath((p) => [...p, fromId]);
+    if (target === 'resolved') return setPhase({ kind: 'resolved' });
+    if (target === 'stop_service') return setPhase({ kind: 'stop' });
+    if (target) return setPhase({ kind: 'step', id: target });
+    // no explicit branch: next step in order, or resolved at the end
+    const idx = fromId ? ordered.findIndex((s) => s.id === fromId) : -1;
+    const next = ordered[idx + 1];
+    setPhase(next ? { kind: 'step', id: next.id } : { kind: 'resolved' });
+  };
+
+  const stepBack = () => {
+    const prev = path.at(-1);
+    if (!prev) return setPhase({ kind: 'intro' });
+    setPath((p) => p.slice(0, -1));
+    setPhase({ kind: 'step', id: prev });
+  };
+
+  return (
+    <div className="space-y-4">
+      {phase.kind === 'intro' && (
+        <>
+          <Card>
+            <p className="row-iso text-xl leading-relaxed"><BidiText text={tree.meaningHe} /></p>
+            <div className="row-iso mt-3 flex flex-wrap items-center gap-2">
+              <span className={`rounded-md border px-2 py-0.5 text-sm font-semibold ${severityTone(tree)}`}>
+                <Ltr>{severityLabel[tree.severity]}</Ltr>
+              </span>
+              {tree.isMapped && <span className="rounded-md border border-line px-2 py-0.5 text-xs text-quiet">שיוך, לא מהספר</span>}
+              <VerificationTag status={tree.source.verification} />
+            </div>
+            <p className="row-iso mt-3 text-quiet"><BidiText text={tree.disinfectionNoteHe} /></p>
+          </Card>
+
+          <div className="rounded-xl border-2 border-warn/60 bg-warn/10 p-4">
+            <div className="mb-1 text-sm font-bold text-warn">קודם כל</div>
+            <p className="row-iso text-lg"><BidiText text={tree.firstActionHe} /></p>
+          </div>
+
+          <PrimaryButton onClick={() => ordered[0] && setPhase({ kind: 'step', id: ordered[0].id })}>
+            התחל בדיקה
+          </PrimaryButton>
+          <SourceDrawer source={tree.source} docTitle={docTitle(tree.source.documentId)} />
+        </>
+      )}
+
+      {phase.kind === 'step' &&
+        (() => {
+          const step = ordered.find((s) => s.id === phase.id);
+          if (!step) return <Card>שגיאה בעץ: צעד חסר.</Card>;
+          return (
+            <>
+              <StepView
+                key={step.id}
+                step={step}
+                index={ordered.indexOf(step) + 1}
+                total={ordered.length}
+                docTitle={docTitle(step.source.documentId)}
+                onNext={(a) => goTo(a === 'yes' ? step.onYes : a === 'no' ? step.onNo : undefined, step.id)}
+              />
+              <button type="button" onClick={stepBack} className="min-h-12 w-full text-quiet underline">
+                חזרה לצעד הקודם
+              </button>
+            </>
+          );
+        })()}
+
+      {phase.kind === 'resolved' && (
+        <Card className="border-ok/60">
+          <h3 className="mb-2 text-xl font-bold text-ok">בדיקת חזרה לתקינות</h3>
+          <p className="row-iso text-lg"><BidiText text={tree.returnToNormalHe} /></p>
+          <div className="mt-4 grid gap-3">
+            <PrimaryButton disabled>רשום ביומן (בקרוב)</PrimaryButton>
+            <PrimaryButton tone="plain" onClick={() => go('')}>
+              חזרה למסך הבית
+            </PrimaryButton>
+          </div>
+        </Card>
+      )}
+
+      {phase.kind === 'stop' && (
+        <Card className="border-warn/60">
+          <h3 className="mb-2 text-xl font-bold text-warn">מכאן ממשיך טכנאי מורשה או אטלנטיום</h3>
+          <p className="row-iso text-lg">אל תמשיך לבד. הכן את הפרטים לפנייה: קוד, שעה, וערכי המסך בזמן האירוע.</p>
+          <div className="mt-4 grid gap-3">
+            <PrimaryButton disabled>הכן חבילת תמיכה (בקרוב)</PrimaryButton>
+            <PrimaryButton tone="plain" onClick={stepBack}>
+              חזרה לצעד הקודם
+            </PrimaryButton>
+          </div>
+        </Card>
+      )}
+    </div>
+  );
+}

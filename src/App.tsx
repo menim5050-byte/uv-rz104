@@ -1,0 +1,116 @@
+import { useCallback, useEffect } from 'react';
+import { Shell } from './components/Shell';
+import { Ltr } from './components/ui';
+import { useAccess } from './hooks/useAccess';
+import { useContentBundle } from './hooks/useContentBundle';
+import { useOnline } from './hooks/useOnline';
+import { useRoute } from './lib/router';
+import { readLocal } from './lib/storage';
+import { AccessScreen } from './screens/AccessScreen';
+import { FaultCardScreen } from './screens/FaultCardScreen';
+import { FaultListScreen } from './screens/FaultListScreen';
+import { HomeScreen } from './screens/HomeScreen';
+import { AskScreen, HowtoScreen, SettingsScreen } from './screens/OtherScreens';
+
+export default function App() {
+  const online = useOnline();
+  const { state: access, submit, signOut } = useAccess();
+  const route = useRoute();
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('hc', readLocal('uv.highContrast') === '1');
+  }, []);
+
+  const onAuthLost = useCallback(() => signOut(), [signOut]);
+  const token = access.status === 'granted' ? access.token : null;
+  const content = useContentBundle(token, online, onAuthLost);
+
+  if (access.status !== 'granted') {
+    return (
+      <AccessScreen
+        error={access.status === 'needs_code' ? access.error : undefined}
+        checking={access.status === 'checking'}
+        onSubmit={(code, name) => submit(code, name, online)}
+      />
+    );
+  }
+
+  if (content.status === 'loading') {
+    return (
+      <Shell title="UV RZ104" online={online} isDemo={false}>
+        <p className="text-quiet">טוען תוכן…</p>
+      </Shell>
+    );
+  }
+
+  if (content.status === 'error') {
+    return (
+      <Shell title="UV RZ104" online={online} isDemo={false}>
+        <p role="alert" className="row-iso rounded-lg border border-danger/50 bg-danger/10 p-4 text-danger">
+          {content.message}
+        </p>
+      </Shell>
+    );
+  }
+
+  const { bundle, staleNote } = content;
+  const common = { online, isDemo: bundle.isDemo, staleNote };
+
+  switch (route.name) {
+    case 'faults':
+      return (
+        <Shell title="יש תקלה" showBack {...common}>
+          <FaultListScreen codes={bundle.eventCodes} />
+        </Shell>
+      );
+    case 'fault': {
+      const code = route.key.startsWith('event:') ? Number(route.key.slice(6)) : NaN;
+      const ec = bundle.eventCodes.find((c) => c.code === code);
+      const treeKey = ec?.treeKey ?? route.key;
+      const tree = bundle.faultTrees.find((t) => t.key === treeKey);
+      return (
+        <Shell
+          title={
+            <span className="row-iso">
+              {ec ? (
+                <>
+                  <Ltr className="font-mono">{ec.code}</Ltr> · {tree?.titleHe ?? ec.nameHe}
+                </>
+              ) : (
+                (tree?.titleHe ?? 'כרטיס תקלה')
+              )}
+            </span>
+          }
+          showBack
+          {...common}
+        >
+          <FaultCardScreen key={route.key} tree={tree} documents={bundle.documents} />
+        </Shell>
+      );
+    }
+    case 'howto':
+      return (
+        <Shell title="איך עושים" showBack {...common}>
+          <HowtoScreen procedures={bundle.procedures} unit={bundle.unit} />
+        </Shell>
+      );
+    case 'ask':
+      return (
+        <Shell title="שאלה" showBack {...common}>
+          <AskScreen q={route.q} online={online} />
+        </Shell>
+      );
+    case 'settings':
+      return (
+        <Shell title="הגדרות" showBack {...common}>
+          <SettingsScreen userName={access.userName} onSignOut={signOut} />
+        </Shell>
+      );
+    default:
+      return (
+        <Shell title={<Ltr>UV RZ104</Ltr>} {...common}>
+          <HomeScreen unit={bundle.unit} online={online} />
+        </Shell>
+      );
+  }
+}
