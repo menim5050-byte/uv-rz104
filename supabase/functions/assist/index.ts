@@ -190,13 +190,6 @@ async function ask(req: Request, db: SupabaseClient, key: string, body: Row) {
     sampleFirst: boolean;
     citesNow?: string[];
   };
-  const { data: out, model } = await generateJson<Out>(
-    key,
-    askSystem(siteValues, unitLine, codeLine),
-    [{ text: `Question from the technician (Hebrew): ${question}\n\nExcerpts:\n\n${excerpts}` }],
-    ASK_SCHEMA,
-  );
-
   const byLabel = new Map(relevant.map((c, i) => [label(i), c]));
   const sourceOf = (c: Row) => ({
     documentId: c.source_document_id as string,
@@ -206,6 +199,40 @@ async function ask(req: Request, db: SupabaseClient, key: string, body: Row) {
     verification: c.verification_status as string,
     ...(c.contradiction_note ? { contradictionNote: c.contradiction_note as string } : {}),
   });
+
+  let gen: { model: string; data: Out };
+  try {
+    gen = await generateJson<Out>(
+      key,
+      askSystem(siteValues, unitLine, codeLine),
+      [{ text: `Question from the technician (Hebrew): ${question}\n\nExcerpts:\n\n${excerpts}` }],
+      ASK_SCHEMA,
+    );
+  } catch (e) {
+    // Gemini cannot write an answer right now (busy or out of quota), but the manual was found:
+    // return the matching manual excerpts with their pages instead of an error (book first, Meni 1.12.2026).
+    if (e instanceof GeminiError && (e.problem === 'service' || e.problem === 'quota')) {
+      console.error('assist gemini ask -> manual excerpts', e.problem, e.status, e.apiStatus);
+      const found = relevant.slice(0, 4);
+      await db.from('chat_log').insert({
+        device_id: deviceId,
+        question,
+        input_type: inputType,
+        status: 'unverified',
+        answer: { kind: 'excerpts', problem: e.problem },
+        chunk_ids: found.map((c) => c.id as string),
+      });
+      return json(req, {
+        status: 'excerpts',
+        problem: e.problem,
+        sampleFirst: codeDeviation,
+        excerpts: found.map((c) => ({ ...sourceOf(c), text: String(c.text ?? '').slice(0, 1500) })),
+        remaining: dailyLimit() - used,
+      });
+    }
+    throw e;
+  }
+  const { data: out, model } = gen;
 
   const steps = (out.steps ?? [])
     .filter((s) => byLabel.has(String(s.cite).replace(/[[\]]/g, '')) && s.textHe?.trim())

@@ -9,8 +9,9 @@ const API = 'https://generativelanguage.googleapis.com/v1beta';
 export const EMBED_MODEL = 'gemini-embedding-2';
 const EMBED_FALLBACK = 'gemini-embedding-001';
 export const EMBED_DIM = 768;
-// Stable Flash models, newest first. A 404 moves to the next one. (2.x models are retired.)
-const GEN_MODELS = ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash'];
+// Stable Flash models, newest first; the last one is a lighter model kept as a backup when the others are busy
+// (approved by Meni, 1.12.2026). 404, 5xx and 429 move to the next one. (2.x models are retired.)
+const GEN_MODELS = ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'];
 let workingModel: string | null = null;
 
 // What went wrong with a Gemini call, in terms the app can explain:
