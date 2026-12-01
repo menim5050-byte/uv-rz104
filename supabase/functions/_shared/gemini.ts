@@ -154,15 +154,20 @@ export async function generateJson<T>(
 }
 
 // Embeds chunks that have no embedding yet. Safe to call repeatedly.
+// Only 2 requests run in parallel, so the job stays under Google's per-minute limit and leaves room
+// for the technician's questions. A key or quota problem stops every worker at once.
+const EMBED_WORKERS = 2;
+
 export async function embedMissing(db: SupabaseClient, key: string, limit = 120): Promise<{ done: number; failed: number }> {
   const { data, error } = await db.from('doc_chunks').select('id, title, section, text').is('embedding', null).limit(limit);
   if (error) throw error;
   const rows = (data ?? []) as { id: string; title: string | null; section: string | null; text: string }[];
   let done = 0;
   let failed = 0;
+  let stop: GeminiError | null = null;
   const queue = [...rows];
   const worker = async () => {
-    for (let row = queue.shift(); row; row = queue.shift()) {
+    for (let row = queue.shift(); row && !stop; row = queue.shift()) {
       try {
         const vec = await embed(key, row.text, 'RETRIEVAL_DOCUMENT', row.section ?? row.title ?? undefined);
         const { error: upErr } = await db.from('doc_chunks').update({ embedding: JSON.stringify(vec) }).eq('id', row.id);
@@ -171,11 +176,15 @@ export async function embedMissing(db: SupabaseClient, key: string, limit = 120)
       } catch (e) {
         failed++;
         // key or quota problems stop the whole job; other errors skip one chunk
-        if (e instanceof GeminiError && (e.keyProblem || e.problem === 'quota')) throw e;
+        if (e instanceof GeminiError && (e.keyProblem || e.problem === 'quota')) {
+          stop = e;
+          return;
+        }
         console.error('embed', row.id, e instanceof GeminiError ? `${e.problem} ${e.status} ${e.reason}` : e);
       }
     }
   };
-  await Promise.all(Array.from({ length: 6 }, worker));
+  await Promise.all(Array.from({ length: EMBED_WORKERS }, worker));
+  if (stop) throw stop;
   return { done, failed };
 }

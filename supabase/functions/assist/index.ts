@@ -32,6 +32,40 @@ function background(p: Promise<unknown>) {
   if (rt) rt.waitUntil(p.catch((e) => console.error('background', e)));
 }
 
+// Background embedding of the manual: one job at a time. After Google's rate limit (429) it waits a minute,
+// so a background job never keeps the limit used up and blocks the technician's questions.
+// The lock lives in app_settings because each request may run in a different function instance.
+const EMBED_LOCK = 'embed_paused_until';
+const EMBED_LEASE_MS = 90_000; // longest expected job; a job that was cut off frees the lock after this
+const QUOTA_PAUSE_MS = 60_000;
+
+async function setEmbedLock(db: SupabaseClient, ms: number) {
+  const now = Date.now();
+  await db.from('app_settings').upsert({ key: EMBED_LOCK, value: new Date(now + ms).toISOString(), updated_by: 'system', updated_at: new Date(now).toISOString() });
+}
+
+function backgroundEmbed(db: SupabaseClient, key: string, limit: number) {
+  background(
+    (async () => {
+      const { data } = await db.from('app_settings').select('value').eq('key', EMBED_LOCK).maybeSingle();
+      if (data?.value && Date.parse(data.value as string) > Date.now()) return; // a job is running, or Google asked to wait
+      await setEmbedLock(db, EMBED_LEASE_MS);
+      try {
+        await embedMissing(db, key, limit);
+        await setEmbedLock(db, 0);
+      } catch (e) {
+        if (e instanceof GeminiError && e.problem === 'quota') {
+          await setEmbedLock(db, QUOTA_PAUSE_MS);
+          console.error('embed paused 60s: Google rate limit');
+          return;
+        }
+        await setEmbedLock(db, 0);
+        throw e;
+      }
+    })(),
+  );
+}
+
 const pagesOf = (c: Row) => (c.page_start === c.page_end ? `${c.page_start}` : `${c.page_start}-${c.page_end}`);
 
 // ---------------------------------------------------------------- ask
@@ -285,7 +319,7 @@ async function status(req: Request, db: SupabaseClient) {
   const k = await geminiKey(db);
   const total = await db.from('doc_chunks').select('id', { count: 'exact', head: true });
   const missing = await db.from('doc_chunks').select('id', { count: 'exact', head: true }).is('embedding', null);
-  if (k && (missing.count ?? 0) > 0) background(embedMissing(db, k.key, 150));
+  if (k && (missing.count ?? 0) > 0) backgroundEmbed(db, k.key, 150);
   return json(req, {
     geminiKey: k ? 'set' : 'missing',
     keySource: k?.source,
@@ -321,7 +355,7 @@ async function setKey(req: Request, db: SupabaseClient, body: Row) {
 
   const { error } = await db.from('app_settings').upsert({ key: 'gemini_api_key', value: newKey, updated_by: name, updated_at: new Date().toISOString() });
   if (error) throw error;
-  if (!warning) background(embedMissing(db, newKey, 300));
+  if (!warning) backgroundEmbed(db, newKey, 300);
   return json(req, { ok: true, keyHint: `…${newKey.slice(-4)}`, warning });
 }
 
