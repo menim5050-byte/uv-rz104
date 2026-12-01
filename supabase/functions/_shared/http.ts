@@ -29,6 +29,21 @@ export function requireEnv(name: string): string {
   return v;
 }
 
+// Token signing key. TOKEN_SECRET is used if set; otherwise the key is derived on the server from the
+// service-role key, which never leaves Supabase. The team code is part of the key, so changing
+// ACCESS_CODE invalidates every token issued with the old code (no version bump needed).
+export async function tokenSecret(): Promise<string> {
+  const base = Deno.env.get('TOKEN_SECRET') ?? requireEnv('SUPABASE_SERVICE_ROLE_KEY');
+  const data = new TextEncoder().encode(`uv-rz104/token:${base}:${requireEnv('ACCESS_CODE')}`);
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
+  return Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+// Optional extra switch: raising ACCESS_CODE_VERSION also logs every device out.
+export function codeVersion(): string {
+  return Deno.env.get('ACCESS_CODE_VERSION') ?? '1';
+}
+
 export function clientIp(req: Request): string {
   return (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || 'unknown';
 }

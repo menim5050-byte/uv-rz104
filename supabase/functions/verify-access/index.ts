@@ -1,7 +1,7 @@
 // verify-access: checks the team code and returns a signed token valid for 30 days.
 // Lockout: 5 wrong attempts within 10 minutes (per device or per IP) blocks for 10 minutes.
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { clientIp, corsHeaders, json, requireEnv } from '../_shared/http.ts';
+import { clientIp, codeVersion, corsHeaders, json, requireEnv, tokenSecret } from '../_shared/http.ts';
 import { safeEqualText, signToken } from '../_shared/token.ts';
 
 const TOKEN_DAYS = 30;
@@ -46,7 +46,7 @@ Deno.serve(async (req) => {
     if (!ok) return json(req, { ok: false, reason: 'wrong_code' });
 
     const exp = Date.now() + TOKEN_DAYS * 864e5;
-    const token = await signToken({ v: requireEnv('ACCESS_CODE_VERSION'), exp, d: deviceId }, requireEnv('TOKEN_SECRET'));
+    const token = await signToken({ v: codeVersion(), exp, d: deviceId }, await tokenSecret());
     return json(req, { ok: true, token, expiresAt: new Date(exp).toISOString() });
   } catch (err) {
     console.error('verify-access', err);

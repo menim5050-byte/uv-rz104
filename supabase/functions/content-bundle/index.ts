@@ -1,6 +1,6 @@
 // content-bundle: returns all content needed offline, but only when the device's version is old.
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { corsHeaders, json, requireEnv } from '../_shared/http.ts';
+import { codeVersion, corsHeaders, json, requireEnv, tokenSecret } from '../_shared/http.ts';
 import { verifyToken } from '../_shared/token.ts';
 
 type Row = Record<string, unknown>;
@@ -19,11 +19,7 @@ Deno.serve(async (req) => {
 
   try {
     // inside try: a missing secret returns a JSON 500 with CORS headers, not a bare runtime error
-    const payload = await verifyToken(
-      req.headers.get('x-access-token'),
-      requireEnv('TOKEN_SECRET'),
-      requireEnv('ACCESS_CODE_VERSION'),
-    );
+    const payload = await verifyToken(req.headers.get('x-access-token'), await tokenSecret(), codeVersion());
     if (!payload) return json(req, { error: 'unauthorized' }, 401);
 
     const { currentVersion } = (await req.json().catch(() => ({}))) as { currentVersion?: string | null };
