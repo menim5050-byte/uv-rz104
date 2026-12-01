@@ -17,7 +17,7 @@ import { HowtoScreen, SettingsScreen } from './screens/OtherScreens';
 
 export default function App() {
   const online = useOnline();
-  const { state: access, submit, signOut } = useAccess();
+  const { state: access, submit, signOut, markExpired, renew } = useAccess();
   const route = useRoute();
 
   useEffect(() => {
@@ -26,7 +26,7 @@ export default function App() {
 
   const onAuthLost = useCallback(() => signOut(), [signOut]);
   const token = access.status === 'granted' ? access.token : null;
-  const content = useContentBundle(token, online, onAuthLost);
+  const content = useContentBundle(token, online, onAuthLost, markExpired);
 
   if (access.status !== 'granted') {
     return (
@@ -115,7 +115,7 @@ export default function App() {
     case 'settings':
       return (
         <Shell title="הגדרות" showBack {...common}>
-          <SettingsScreen userName={access.userName} token={authToken} onSignOut={signOut} />
+          <SettingsScreen userName={access.userName} token={authToken} expired={access.expired} online={online} onRenew={renew} onSignOut={signOut} />
         </Shell>
       );
     default:

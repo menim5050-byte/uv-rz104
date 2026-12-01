@@ -3,6 +3,7 @@ import { Card, Ltr, PrimaryButton, RoleTag, SourceDrawer, VerificationTag } from
 import { BidiText } from '../components/BidiText';
 import { safetyGateLabel, severityLabel } from '../lib/labels';
 import { go } from '../lib/router';
+import { gatesFor } from '../lib/safety';
 import type { EventCode, FaultTree, FaultTreeStep, SafetyGate, SourceDocument } from '../types/content';
 
 type Phase = { kind: 'intro' } | { kind: 'step'; id: string } | { kind: 'resolved' } | { kind: 'stop' };
@@ -27,7 +28,7 @@ export function SafetyGateCheck({ gate, onConfirmed }: { gate: Exclude<SafetyGat
             <label className="row-iso flex min-h-12 items-center gap-3 rounded-lg bg-bg/40 px-3">
               <input
                 type="checkbox"
-                className="size-6 accent-accent"
+                className="size-6 shrink-0 accent-accent"
                 checked={checked[i]}
                 onChange={(e) => setChecked((prev) => prev.map((v, j) => (j === i ? e.target.checked : v)))}
               />
@@ -58,7 +59,9 @@ function StepView({
   docTitle?: string;
   onNext: (answer: 'yes' | 'no' | 'next') => void;
 }) {
-  const [gateOk, setGateOk] = useState(step.safetyGate === 'none');
+  // site rule: a step with physical work opens with a general power disconnect, then its own gate
+  const gates = gatesFor(step.safetyGate);
+  const [gatesDone, setGatesDone] = useState(0);
 
   return (
     <div className="space-y-4">
@@ -72,8 +75,8 @@ function StepView({
         </span>
       </div>
 
-      {!gateOk && step.safetyGate !== 'none' ? (
-        <SafetyGateCheck gate={step.safetyGate} onConfirmed={() => setGateOk(true)} />
+      {gatesDone < gates.length ? (
+        <SafetyGateCheck key={gates[gatesDone]} gate={gates[gatesDone]} onConfirmed={() => setGatesDone((n) => n + 1)} />
       ) : (
         <Card>
           {step.isSettingCheck && (

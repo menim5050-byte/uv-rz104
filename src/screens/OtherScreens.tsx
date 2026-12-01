@@ -106,7 +106,8 @@ export function HowtoScreen({ procedures, unit }: { procedures: Procedure[]; uni
 }
 
 const KEY_ERRORS: Record<string, string> = {
-  wrong_code: 'קוד הצוות שגוי.',
+  wrong_code: 'קוד המנהל שגוי.',
+  locked: 'יותר מדי ניסיונות שגויים. נסה שוב בעוד 10 דקות.',
   bad_format: 'זה לא נראה כמו מפתח מלא. העתק מ־Google AI Studio את כל המפתח, בלי רווחים או מירכאות.',
   key_invalid: 'Google לא מכירה את המפתח. העתק אותו שוב במלואו מ־Google AI Studio, או צור מפתח חדש.',
   key_permission: 'Google מכירה את המפתח, אבל אין לו הרשאה ל־Gemini API. ב־AI Studio בדוק שהמפתח פעיל ומוגבל ל־Gemini API בלבד.',
@@ -220,7 +221,10 @@ function GeminiKeyCard({ token, userName }: { token: string; userName: string })
             />
           </label>
           <label className="block">
-            <span className="mb-1 block text-sm">קוד הצוות (לאישור)</span>
+            <span className="mb-1 block text-sm">קוד מנהל (לאישור)</span>
+            {status?.adminCodeSet === false && (
+              <span className="mb-1 block text-xs text-warn">קוד מנהל עוד לא הוגדר בשרת. עד שיוגדר, מאשרים עם קוד הצוות.</span>
+            )}
             <input
               value={code}
               onChange={(e) => setCode(e.target.value)}
@@ -242,11 +246,61 @@ function GeminiKeyCard({ token, userName }: { token: string; userName: string })
   );
 }
 
-export function SettingsScreen({ userName, token, onSignOut }: { userName: string; token: string; onSignOut: () => void }) {
+function RenewCard({ online, onRenew }: { online: boolean; onRenew: (code: string) => Promise<string | null> }) {
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <Card className="space-y-3 border-warn/60">
+      <div>
+        <span className="block font-semibold">כניסה מחדש</span>
+        <span className="text-sm text-quiet">הכניסה פגה. כרטיסי התקלה והנהלים שבמכשיר ממשיכים לעבוד. קוד הצוות נדרש רק לעדכונים ולצ׳אט.</span>
+      </div>
+      <input
+        value={code}
+        onChange={(e) => setCode(e.target.value)}
+        type="password"
+        autoComplete="off"
+        aria-label="קוד הצוות"
+        placeholder="קוד הצוות"
+        className="min-h-12 w-full rounded-lg border border-line bg-bg px-3 text-lg"
+      />
+      <PrimaryButton
+        disabled={!online || busy || !code.trim()}
+        onClick={async () => {
+          setBusy(true);
+          setError(await onRenew(code));
+          setBusy(false);
+        }}
+      >
+        {online ? (busy ? 'בודק…' : 'כניסה מחדש') : 'כניסה מחדש דורשת רשת'}
+      </PrimaryButton>
+      {error && <p className="row-iso text-sm text-warn">{error}</p>}
+    </Card>
+  );
+}
+
+export function SettingsScreen({
+  userName,
+  token,
+  expired,
+  online,
+  onRenew,
+  onSignOut,
+}: {
+  userName: string;
+  token: string;
+  expired: boolean;
+  online: boolean;
+  onRenew: (code: string) => Promise<string | null>;
+  onSignOut: () => void;
+}) {
   const [hc, setHc] = useState(() => readLocal('uv.highContrast') === '1');
+  const [showAdmin, setShowAdmin] = useState(false);
+  const [confirmOut, setConfirmOut] = useState(false);
   return (
     <div className="space-y-4">
-      <GeminiKeyCard token={token} userName={userName} />
+      {expired && <RenewCard online={online} onRenew={onRenew} />}
       <Card>
         <div className="text-sm text-quiet">שם ביומן</div>
         <div className="mt-1 text-lg">{userName}</div>
@@ -269,9 +323,33 @@ export function SettingsScreen({ userName, token, onSignOut }: { userName: strin
           />
         </label>
       </Card>
-      <PrimaryButton tone="plain" onClick={onSignOut}>
-        יציאה (יהיה צורך להקליד שוב את קוד הצוות)
-      </PrimaryButton>
+
+      {/* only Meni changes the Gemini key: the form opens on request and needs the manager code */}
+      {showAdmin ? (
+        <GeminiKeyCard token={token} userName={userName} />
+      ) : (
+        <PrimaryButton tone="plain" onClick={() => setShowAdmin(true)}>
+          למנהל בלבד: מפתח <span dir="ltr" className="inline-block">Gemini</span>
+        </PrimaryButton>
+      )}
+
+      {confirmOut ? (
+        <Card className="space-y-3 border-warn/60">
+          <p className="row-iso">
+            ביציאה צריך להקליד שוב את קוד הצוות, <span className="font-semibold">ובלי רשת אי אפשר להיכנס</span> ולפתוח את הכרטיסים.
+          </p>
+          <div className="grid grid-cols-2 gap-3">
+            <PrimaryButton tone="plain" onClick={() => setConfirmOut(false)}>
+              ביטול
+            </PrimaryButton>
+            <PrimaryButton onClick={onSignOut}>כן, יציאה</PrimaryButton>
+          </div>
+        </Card>
+      ) : (
+        <PrimaryButton tone="plain" onClick={() => setConfirmOut(true)}>
+          יציאה
+        </PrimaryButton>
+      )}
     </div>
   );
 }

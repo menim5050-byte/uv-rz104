@@ -6,8 +6,9 @@ import { assist, AuthError } from '../lib/api';
 import { go } from '../lib/router';
 import { keyProblems, problemText } from '../lib/problems';
 import { getDeviceId } from '../lib/storage';
-import type { AskAnswer, EventCode, SafetyGate, SourceDocument } from '../types/content';
+import type { AskAnswer, EventCode, SourceDocument } from '../types/content';
 import { SafetyGateCheck } from './FaultCardScreen';
+import { gatesFor } from '../lib/safety';
 
 type State = { kind: 'loading' } | { kind: 'done'; a: AskAnswer } | { kind: 'error'; message: string };
 
@@ -41,7 +42,7 @@ export function AskScreen({
         if (cancelled) return;
         setState({
           kind: 'error',
-          message: e instanceof AuthError ? 'צריך להיכנס מחדש עם קוד הצוות (הגדרות ← יציאה).' : 'השרת לא ענה. בדוק חיבור ונסה שוב.',
+          message: e instanceof AuthError ? 'הכניסה פגה. הגדרות ← כניסה מחדש, ואז שאל שוב.' : 'השרת לא ענה. בדוק חיבור ונסה שוב.',
         });
       });
     return () => {
@@ -129,24 +130,28 @@ function Answer({
     );
   }
 
-  const gates = (a.safetyGates ?? []) as Exclude<SafetyGate, 'none'>[];
+  // site rule: any gate means a general power disconnect first. Nothing to do is shown before the gates are confirmed.
+  const gates = gatesFor(...(a.safetyGates ?? []));
   const gatesOpen = gatesDone < gates.length;
 
   return (
     <>
       {deviation}
-      {a.nowHe && (
-        <Card className="border-accent/60">
-          <div className="text-sm text-quiet">מה עושים עכשיו</div>
-          <p className="row-iso mt-1 text-xl font-semibold">
-            <BidiText text={a.nowHe} />
-          </p>
-        </Card>
-      )}
-
       {gatesOpen ? (
-        <SafetyGateCheck key={gates[gatesDone]} gate={gates[gatesDone]} onConfirmed={onGate} />
+        <>
+          <p className="row-iso text-quiet">לפני ההוראות: בדיקות בטיחות ({gatesDone + 1} מתוך {gates.length}).</p>
+          <SafetyGateCheck key={gates[gatesDone]} gate={gates[gatesDone]} onConfirmed={onGate} />
+        </>
       ) : (
+        <>
+        {a.nowHe && (
+          <Card className="border-accent/60">
+            <div className="text-sm text-quiet">מה עושים עכשיו</div>
+            <p className="row-iso mt-1 text-xl font-semibold">
+              <BidiText text={a.nowHe} />
+            </p>
+          </Card>
+        )}
         <ol className="space-y-3">
           {(a.steps ?? []).map((s, i) => (
             <li key={i}>
@@ -163,6 +168,7 @@ function Answer({
             </li>
           ))}
         </ol>
+        </>
       )}
 
       {!gatesOpen && a.doneWhenHe && (

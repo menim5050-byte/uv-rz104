@@ -31,9 +31,9 @@ export const categoryOrder: EventCategory[] = ['dose', 'flow', 'uvt', 'temp', 'l
 
 export const safetyGateLabel: Record<Exclude<SafetyGate, 'none'>, { title: string; checks: string[] }> = {
   electrical_isolation: {
-    title: 'בידוד חשמלי',
+    title: 'ניתוק חשמל כללי',
     checks: [
-      'כל ההזנות הרלוונטיות מנותקות ונעולות לפי נוהל האתר',
+      'בוצע ניתוק כללי של החשמל ליחידה, והמפסק נעול (כלל האתר: לפני כל עבודה פיזית ביחידה)',
       'הוצב שלט אזהרה על המפסק ועל מסך הבקר',
       'היעדר מתח אומת בידי מי שמוסמך לכך',
     ],

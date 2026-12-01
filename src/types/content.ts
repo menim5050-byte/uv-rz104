@@ -189,6 +189,7 @@ export interface AssistStatus {
   geminiKey: 'set' | 'missing';
   keySource?: 'env' | 'app';
   keyHint?: string;
+  adminCodeSet?: boolean; // false = the server has no ADMIN_CODE yet, the team code still confirms a key change
   chunks: number;
   searchable: number;
   dailyLimit: number;

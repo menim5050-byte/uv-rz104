@@ -2,11 +2,19 @@ import { Fragment, useMemo, useState } from 'react';
 import { BidiText } from '../components/BidiText';
 import { Card, Ltr, PrimaryButton, RoleTag, SourceDrawer, VerificationTag } from '../components/ui';
 import { safetyGateLabel } from '../lib/labels';
+import { gatesFor, stepGates, stripGateTokens } from '../lib/safety';
 import { go } from '../lib/router';
-import type { Procedure, SafetyGate, SiteValue, SourceDocument, UnitProfile } from '../types/content';
+import type { Procedure, SiteValue, SourceDocument, UnitProfile } from '../types/content';
 import { SafetyGateCheck } from './FaultCardScreen';
 
-type Phase = { kind: 'intro' } | { kind: 'gate'; i: number } | { kind: 'step'; i: number } | { kind: 'done' };
+// gate: the card-level gates before step 1 (cards without step gates).
+// stepgate: the gates of step i, asked right before step i is shown.
+type Phase =
+  | { kind: 'intro' }
+  | { kind: 'gate'; i: number }
+  | { kind: 'stepgate'; step: number; g: number }
+  | { kind: 'step'; i: number }
+  | { kind: 'done' };
 
 // Procedure keys that start with "cfg-" are controller settings and calibration cards.
 export const isSettingsCard = (key: string) => key.startsWith('cfg-');
@@ -27,7 +35,7 @@ function SiteChip({ v }: { v: SiteValue | undefined }) {
 }
 
 export function StepText({ text, siteValues }: { text: string; siteValues: SiteValue[] }) {
-  const parts = text.split(SITE_TOKEN);
+  const parts = stripGateTokens(text).split(SITE_TOKEN);
   return (
     <>
       {parts.map((part, i) =>
@@ -55,8 +63,18 @@ export function ProcedureScreen({
   unit: UnitProfile;
 }) {
   const [phase, setPhase] = useState<Phase>({ kind: 'intro' });
+  const [cleared, setCleared] = useState<Set<number>>(() => new Set());
   const steps = useMemo(() => (procedure ? [...procedure.steps].sort((a, b) => a.order - b.order) : []), [procedure]);
-  const gates = (procedure?.safetyGates ?? []).filter((g): g is Exclude<SafetyGate, 'none'> => g !== 'none');
+  const perStep = useMemo(() => steps.map((s) => stepGates(s.instructionHe)), [steps]);
+  const hasStepGates = perStep.some((g) => g.length > 0);
+  // cards with gates inside their steps ask them at those steps; older cards ask the card gates before step 1
+  const gates = hasStepGates ? [] : gatesFor(...(procedure?.safetyGates ?? []));
+  const allGateTitles = Array.from(new Set([...gatesFor(...(procedure?.safetyGates ?? [])), ...perStep.flat()])).map((g) => safetyGateLabel[g].title);
+  const anyGate = allGateTitles.length > 0;
+
+  // moving forward into a step that has its own gates opens them first (once per step)
+  const enterStep = (i: number) =>
+    setPhase(perStep[i]?.length && !cleared.has(i) ? { kind: 'stepgate', step: i, g: 0 } : { kind: 'step', i });
 
   if (!procedure) {
     return (
@@ -70,7 +88,7 @@ export function ProcedureScreen({
   const docTitle = doc ? `${doc.code} ${doc.revision}` : undefined;
   const settings = isSettingsCard(procedure.key);
   const notRelevant = procedure.condition === 'if_ultrasonic_installed' && unit.hasUltrasonicCleaner === false;
-  const start = () => setPhase(gates.length > 0 ? { kind: 'gate', i: 0 } : { kind: 'step', i: 0 });
+  const start = () => (gates.length > 0 ? setPhase({ kind: 'gate', i: 0 }) : enterStep(0));
 
   if (phase.kind === 'intro') {
     return (
@@ -106,10 +124,10 @@ export function ProcedureScreen({
               </ul>
             </div>
           )}
-          {gates.length > 0 && (
+          {anyGate && (
             <p className="row-iso text-sm">
-              <span className="text-quiet">בדיקות בטיחות לפני ההתחלה: </span>
-              {gates.map((g) => safetyGateLabel[g].title).join(', ')}
+              <span className="text-quiet">{hasStepGates ? 'בדיקות בטיחות בשלבים שדורשים אותן: ' : 'בדיקות בטיחות לפני ההתחלה: '}</span>
+              {allGateTitles.join(', ')}
             </p>
           )}
         </Card>
@@ -120,7 +138,8 @@ export function ProcedureScreen({
           <p className="row-iso text-quiet">לנוהל הזה עוד אין שלבים.</p>
         )}
 
-        {steps.length > 0 && (
+        {/* the full list would show service steps before their safety checks, so only cards without gates have it */}
+        {steps.length > 0 && !anyGate && (
           <details className="rounded-xl border border-line bg-card">
             <summary className="cursor-pointer select-none px-4 py-3 text-quiet">כל השלבים ברשימה אחת</summary>
             <ol className="space-y-3 px-4 pb-4">
@@ -150,8 +169,35 @@ export function ProcedureScreen({
       <SafetyGateCheck
         key={gates[phase.i]}
         gate={gates[phase.i]}
-        onConfirmed={() => setPhase(phase.i + 1 < gates.length ? { kind: 'gate', i: phase.i + 1 } : { kind: 'step', i: 0 })}
+        onConfirmed={() => (phase.i + 1 < gates.length ? setPhase({ kind: 'gate', i: phase.i + 1 }) : enterStep(0))}
       />
+    );
+  }
+
+  if (phase.kind === 'stepgate') {
+    const g = perStep[phase.step];
+    return (
+      <div className="space-y-3">
+        <p className="row-iso text-quiet">
+          לפני שלב {phase.step + 1}: בדיקת בטיחות {phase.g + 1} מתוך {g.length}
+        </p>
+        <SafetyGateCheck
+          key={`${phase.step}-${g[phase.g]}`}
+          gate={g[phase.g]}
+          onConfirmed={() => {
+            if (phase.g + 1 < g.length) return setPhase({ kind: 'stepgate', step: phase.step, g: phase.g + 1 });
+            setCleared((prev) => new Set(prev).add(phase.step));
+            setPhase({ kind: 'step', i: phase.step });
+          }}
+        />
+        <button
+          type="button"
+          onClick={() => setPhase(phase.step === 0 ? { kind: 'intro' } : { kind: 'step', i: phase.step - 1 })}
+          className="min-h-12 w-full text-quiet underline"
+        >
+          חזרה לשלב הקודם
+        </button>
+      </div>
     );
   }
 
@@ -208,7 +254,7 @@ export function ProcedureScreen({
           <PrimaryButton tone="plain" onClick={() => setPhase(phase.i === 0 ? { kind: 'intro' } : { kind: 'step', i: phase.i - 1 })}>
             הקודם
           </PrimaryButton>
-          <PrimaryButton onClick={() => setPhase(last ? { kind: 'done' } : { kind: 'step', i: phase.i + 1 })}>{last ? 'סיום' : 'הבא'}</PrimaryButton>
+          <PrimaryButton onClick={() => (last ? setPhase({ kind: 'done' }) : enterStep(phase.i + 1))}>{last ? 'סיום' : 'הבא'}</PrimaryButton>
         </div>
         <SourceDrawer source={s.source} docTitle={docTitle} />
       </Card>

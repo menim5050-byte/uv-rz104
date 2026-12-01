@@ -10,7 +10,12 @@ export type BundleState =
   | { status: 'error'; message: string };
 
 // Cache-first: show what is on the device at once, then check the server for a newer version.
-export function useContentBundle(token: string | null, online: boolean, onAuthLost: () => void): BundleState {
+export function useContentBundle(
+  token: string | null,
+  online: boolean,
+  onAuthLost: () => void,
+  onAuthExpired: () => void,
+): BundleState {
   const [state, setState] = useState<BundleState>({ status: 'loading' });
 
   useEffect(() => {
@@ -43,7 +48,18 @@ export function useContentBundle(token: string | null, online: boolean, onAuthLo
         }
       } catch (err) {
         if (cancelled) return;
-        if (err instanceof AuthError) return onAuthLost();
+        if (err instanceof AuthError) {
+          // no content on the device yet: the code screen is the only way in
+          if (!cached) return onAuthLost();
+          onAuthExpired();
+          setState({
+            status: 'ready',
+            bundle: cached,
+            source: 'cache',
+            staleNote: 'הכניסה פגה. התוכן שבמכשיר עובד. לעדכונים ולצ׳אט: הגדרות ← כניסה מחדש.',
+          });
+          return;
+        }
         if (cached) {
           const when = new Date(cached.generatedAt).toLocaleDateString('he-IL');
           setState({ status: 'ready', bundle: cached, source: 'cache', staleNote: `עובד מהעותק שבמכשיר, מתאריך ${when}.` });
@@ -56,7 +72,7 @@ export function useContentBundle(token: string | null, online: boolean, onAuthLo
     return () => {
       cancelled = true;
     };
-  }, [token, online, onAuthLost]);
+  }, [token, online, onAuthLost, onAuthExpired]);
 
   return state;
 }
