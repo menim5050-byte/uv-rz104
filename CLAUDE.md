@@ -30,7 +30,12 @@ The approved specs are the three gate documents (Gate 1 spec, Gate 2 logic, Gate
 - A procedure step asks its own gate with `{gate:<name>}` in its text; the gate opens right before that step. Cards with gates have no "all steps" list.
 - Only Meni changes the Gemini key, the API or how AI is used. `set_key` checks the `ADMIN_CODE` secret (team code until it is set), with a 10-minute lock after 5 wrong codes.
 - Book first, network only for special cases: everything in the manual must work from the device without Gemini.
-- Gemini answers: models are tried in order (`GEN_MODELS`); 404, 5xx, no answer and 429 move to the next model, a key problem stops at once.
+  The ask bar works offline: a code opens its card; any other question shows local matches first (`src/lib/localSearch.ts`:
+  codes, fault cards, procedure cards, topics) and asks Gemini only on a button. Routes ending in `?chat` (a topic or a
+  "מה עושים?" button) ask the chat at once. When Gemini is busy or out of quota, the server returns `status: 'excerpts'`
+  – the matching manual pages – instead of an error.
+- Progress in a card is saved on the device (`src/lib/progress.ts`, 3 days); on resume the gate of the current step is asked again.
+- Gemini answers: models are tried in order (`GEN_MODELS`, last = gemini-3.5-flash-lite as a backup, approved by Meni); 404, 5xx, no answer and 429 move to the next model, a key problem stops at once.
 - `app_settings` accepts only the keys listed in its CHECK constraint – add a migration before writing a new key.
 - Open findings and the improvement plan: `docs/REVIEW.md` (public, no manual text); translation findings: `uv-rz104-content/seed/REVIEW-content.md`.
 
