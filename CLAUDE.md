@@ -26,6 +26,10 @@ The approved specs are the three gate documents (Gate 1 spec, Gate 2 logic, Gate
 - `{site:<key>}` inside a step shows the approved site value, or "לא נקבע". A card never recommends a threshold number of its own.
 - A note that is not from the manual is labelled in the text: "נוהל אתר (לא מהספר)". Contradictions in the manual go in `contradiction_note`; gaps are written as "חסר בספר: …".
 - Content is loaded through the `admin` function (`upsert`) with a one-time nonce, then `set_version` must be raised, or devices keep the old bundle.
+- **Site rule (Meni, 1.12.2026): before any physical work on the unit – a general power disconnect.** `gatesFor()` in `src/lib/safety.ts` puts electrical isolation before any other gate, in fault cards, procedure cards and chat answers. The assist server adds it too when a chat step names physical work.
+- A procedure step asks its own gate with `{gate:<name>}` in its text; the gate opens right before that step. Cards with gates have no "all steps" list.
+- Only Meni changes the Gemini key, the API or how AI is used. `set_key` checks the `ADMIN_CODE` secret (team code until it is set), with a 10-minute lock after 5 wrong codes.
+- Book first, network only for special cases: everything in the manual must work from the device without Gemini.
 - Gemini answers: models are tried in order (`GEN_MODELS`); 404, 5xx, no answer and 429 move to the next model, a key problem stops at once.
 - `app_settings` accepts only the keys listed in its CHECK constraint – add a migration before writing a new key.
 - Open findings and the improvement plan: `docs/REVIEW.md` (public, no manual text); translation findings: `uv-rz104-content/seed/REVIEW-content.md`.
