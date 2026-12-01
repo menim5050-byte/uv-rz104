@@ -48,9 +48,10 @@ export async function verifyToken(token: string | null, secret: string, codeVers
   if (!token) return null;
   const [body, sig] = token.split('.');
   if (!body || !sig) return null;
-  const expected = await hmac(secret, body);
-  if (!safeEqual(expected, fromB64url(sig))) return null;
+  // any malformed token (bad base64, bad JSON) is simply "not valid" → 401, never a server error
   try {
+    const expected = await hmac(secret, body);
+    if (!safeEqual(expected, fromB64url(sig))) return null;
     const p = JSON.parse(new TextDecoder().decode(fromB64url(body))) as TokenPayload;
     if (p.v !== codeVersion || typeof p.exp !== 'number' || p.exp < Date.now()) return null;
     return p;
