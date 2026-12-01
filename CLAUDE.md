@@ -23,6 +23,8 @@ The approved specs are the three gate documents (Gate 1 spec, Gate 2 logic, Gate
 ## Content conventions (1.12.2026)
 
 - Procedure keys: `cfg-NN-*` = controller settings & calibration group, `mnt-NN-*` = maintenance; the how-to list sorts by key.
+- Maintenance cards (stage 3): mnt-02 … mnt-12 (walk-around, shutdown, startup, sampling, ballast fans, lamp, wave guide, mirror, quartz sleeve, CIP, breather caps). Where the manual works with power on (one lamp while others run, closing breather caps while running), the card follows the site rule and says so. A step with a gate token never restores power; the step before it switches off.
+- A chat topic in `src/lib/topics.ts` with `card` disappears once that card is in the bundle.
 - `{site:<key>}` inside a step shows the approved site value, or "לא נקבע". A card never recommends a threshold number of its own.
 - A note that is not from the manual is labelled in the text: "נוהל אתר (לא מהספר)". Contradictions in the manual go in `contradiction_note`; gaps are written as "חסר בספר: …".
 - Content is loaded through the `admin` function (`upsert`) with a one-time nonce, then `set_version` must be raised, or devices keep the old bundle.
@@ -37,7 +39,7 @@ The approved specs are the three gate documents (Gate 1 spec, Gate 2 logic, Gate
 - Progress in a card is saved on the device (`src/lib/progress.ts`, 3 days); on resume the gate of the current step is asked again.
 - Gemini answers: models are tried in order (`GEN_MODELS`, last = gemini-3.5-flash-lite as a backup, approved by Meni); 404, 5xx, no answer and 429 move to the next model, a key problem stops at once.
 - `app_settings` accepts only the keys listed in its CHECK constraint – add a migration before writing a new key.
-- Open findings and the improvement plan: `docs/REVIEW.md` (public, no manual text); translation findings: `uv-rz104-content/seed/REVIEW-content.md`.
+- Open findings and the improvement plan: `docs/REVIEW.md` (public, no manual text); translation findings: `uv-rz104-content/seed/REVIEW-content.md`; maintenance-card check: `uv-rz104-content/seed/REVIEW-mnt.md`.
 
 ## Repository rules
 
