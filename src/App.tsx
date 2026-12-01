@@ -99,7 +99,7 @@ export default function App() {
     case 'ask':
       return (
         <Shell title="שאלה" showBack {...common}>
-          <AskScreen q={route.q} online={online} token={authToken} documents={bundle.documents} inputType={route.voice ? 'voice' : 'text'} />
+          <AskScreen q={route.q} online={online} token={authToken} documents={bundle.documents} codes={bundle.eventCodes} inputType={route.voice ? 'voice' : 'text'} />
         </Shell>
       );
     case 'settings':

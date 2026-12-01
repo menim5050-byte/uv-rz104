@@ -1,15 +1,33 @@
 import { useCallback, useState } from 'react';
 import { useVoice } from '../hooks/useVoice';
+import { codeOnly } from '../lib/codeQuery';
 import { go } from '../lib/router';
-import { MicIcon } from './ui';
+import type { EventCode } from '../types/content';
+import { Ltr, MicIcon } from './ui';
 
 // Question bar: type and press "שלח", or tap the microphone and speak.
-export function AskBar({ token, online }: { token: string; online: boolean }) {
+// A question that is only an event code opens its fault card from the local list (no Gemini).
+export function AskBar({ token, online, codes }: { token: string; online: boolean; codes: EventCode[] }) {
   const [q, setQ] = useState('');
-  const send = useCallback((text: string, voice = false) => {
-    const t = text.trim();
-    if (t) go(`ask/${encodeURIComponent(t)}${voice ? '?voice' : ''}`);
-  }, []);
+  const [notFound, setNotFound] = useState<{ code: number; listEmpty: boolean } | null>(null);
+  const send = useCallback(
+    (text: string, voice = false) => {
+      const t = text.trim();
+      if (!t) return;
+      const code = codeOnly(t);
+      if (code !== null) {
+        if (codes.some((c) => c.code === code)) {
+          setNotFound(null);
+          go(`fault/event:${code}`);
+        } else {
+          setNotFound({ code, listEmpty: codes.length === 0 });
+        }
+        return;
+      }
+      go(`ask/${encodeURIComponent(t)}${voice ? '?voice' : ''}`);
+    },
+    [codes],
+  );
   const voice = useVoice(token, (text) => {
     setQ(text);
     send(text, true);
@@ -26,7 +44,10 @@ export function AskBar({ token, online }: { token: string; online: boolean }) {
       >
         <input
           value={q}
-          onChange={(e) => setQ(e.target.value)}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setNotFound(null);
+          }}
           placeholder={online ? 'שאל שאלה…' : 'הצ׳אט דורש רשת'}
           disabled={!online}
           className="min-h-12 min-w-0 flex-1 bg-transparent px-2 text-lg text-ink placeholder:text-quiet disabled:opacity-50"
@@ -50,6 +71,17 @@ export function AskBar({ token, online }: { token: string; online: boolean }) {
           שלח
         </button>
       </form>
+      {notFound && (
+        <p role="alert" className="row-iso px-2 text-sm text-warn">
+          {notFound.listEmpty ? (
+            'רשימת קודי האירוע עוד לא נטענה לאפליקציה.'
+          ) : (
+            <>
+              קוד <Ltr className="font-mono font-bold">{notFound.code}</Ltr> לא נמצא ברשימה. בדוק את המספר על מסך הבקר.
+            </>
+          )}
+        </p>
+      )}
       {voice.state === 'listening' && <p className="row-iso px-2 text-sm text-danger">מקשיב… דבר עכשיו. לחיצה נוספת עוצרת.</p>}
       {voice.state === 'working' && <p className="row-iso px-2 text-sm text-quiet">ממיר דיבור לטקסט…</p>}
       {voice.error && <p className="row-iso px-2 text-sm text-warn">{voice.error}</p>}

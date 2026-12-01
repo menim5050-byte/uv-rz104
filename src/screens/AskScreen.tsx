@@ -6,7 +6,7 @@ import { assist, AuthError } from '../lib/api';
 import { go } from '../lib/router';
 import { keyProblems, problemText } from '../lib/problems';
 import { getDeviceId } from '../lib/storage';
-import type { AskAnswer, SafetyGate, SourceDocument } from '../types/content';
+import type { AskAnswer, EventCode, SafetyGate, SourceDocument } from '../types/content';
 import { SafetyGateCheck } from './FaultCardScreen';
 
 type State = { kind: 'loading' } | { kind: 'done'; a: AskAnswer } | { kind: 'error'; message: string };
@@ -16,12 +16,14 @@ export function AskScreen({
   online,
   token,
   documents,
+  codes,
   inputType,
 }: {
   q: string;
   online: boolean;
   token: string;
   documents: SourceDocument[];
+  codes: EventCode[];
   inputType: 'text' | 'voice';
 }) {
   const [state, setState] = useState<State>({ kind: 'loading' });
@@ -77,7 +79,7 @@ export function AskScreen({
 
       <div className="pt-2">
         <div className="mb-2 text-sm text-quiet">שאלה נוספת</div>
-        <AskBar token={token} online={online} />
+        <AskBar token={token} online={online} codes={codes} />
       </div>
     </div>
   );

@@ -40,7 +40,7 @@ export function HomeScreen({
         </button>
       </div>
 
-      <AskBar token={token} online={online} />
+      <AskBar token={token} online={online} codes={codes} />
       <ScreenPhoto token={token} codes={codes} online={online} />
 
       <nav className="flex flex-wrap gap-2 pt-2 text-sm">
