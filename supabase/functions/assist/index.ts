@@ -1,6 +1,6 @@
 // assist: the app's AI features, all behind the team-code token.
 //   status        – is the Gemini key set, is the manual searchable
-//   set_key       – Meni enters the Gemini key from the app (needs the team code again); stored server-side only
+//   set_key       – Meni enters the Gemini key from the app (needs the manager code); stored server-side only
 //   ask           – answers ONLY from retrieved manual excerpts, with page citations and the safety rules
 //   read_screen   – reads a photo of the controller screen (code and values), for the technician to confirm
 //   transcribe    – speech to text, when the phone cannot recognise Hebrew speech by itself
@@ -15,6 +15,11 @@ const ROLES = ['operator', 'authorized', 'electrician', 'atlantium'];
 const GATES = ['electrical_isolation', 'pressure_release', 'hot_lamp', 'uv_exposure'];
 // a deviation in these categories may mean water passed without enough UV dose
 const DEVIATION_CATEGORIES = ['dose', 'uvt', 'flow', 'lamp'];
+// Hebrew verbs of physical work on the unit (pull out, remove, dismantle, clean, wipe, drain, open a cover or cabinet,
+// replace a part, loosen a nut, screw). A step with one of them gets the power-disconnect gate.
+// The verb must start a word (optionally after ו), so "מנקה" (the cleaner) or "נפרק" inside other words do not match.
+const PHYSICAL_WORK =
+  /(?:^|[\s,.:;()"'־-])ו?(?:שלוף|שליפת|הוצא |הוצאת|פרק|פירוק|נקה|ניקוי|נגב|ניגוב|נקז|ניקוז|פתח את (?:ה)?(?:ארון|מכסה|מכסי|דלת|תיבת|יחידה)|החלף את (?:ה)?(?:מנורה|חיישן|שרוול|נתיך|כרטיס|מאוורר)|שחרר את (?:ה)?(?:אום|בורג|מחבר)|הברג)/;
 
 function dailyLimit(): number {
   const n = Number(Deno.env.get('DAILY_QUESTION_LIMIT') ?? '30');
@@ -34,28 +39,29 @@ function background(p: Promise<unknown>) {
 
 // Background embedding of the manual: one job at a time. After Google's rate limit (429) it waits a minute,
 // so a background job never keeps the limit used up and blocks the technician's questions.
-// The lock lives in app_settings because each request may run in a different function instance.
-const EMBED_LOCK = 'embed_paused_until';
-const EMBED_LEASE_MS = 90_000; // longest expected job; a job that was cut off frees the lock after this
-const QUOTA_PAUSE_MS = 60_000;
+// The lock is a row in job_locks, taken in one SQL statement (try_job_lock), because each request may run
+// in a different function instance.
+const EMBED_LOCK = 'embed';
+const EMBED_LEASE_S = 180; // longest expected job (150 chunks, 2 at a time); a job that was cut off frees the lock after this
+const QUOTA_PAUSE_S = 60;
 
-async function setEmbedLock(db: SupabaseClient, ms: number) {
-  const now = Date.now();
-  await db.from('app_settings').upsert({ key: EMBED_LOCK, value: new Date(now + ms).toISOString(), updated_by: 'system', updated_at: new Date(now).toISOString() });
+async function setEmbedLock(db: SupabaseClient, seconds: number) {
+  const { error } = await db.rpc('set_job_lock', { p_name: EMBED_LOCK, p_seconds: seconds });
+  if (error) console.error('embed lock not saved', error.message);
 }
 
 function backgroundEmbed(db: SupabaseClient, key: string, limit: number) {
   background(
     (async () => {
-      const { data } = await db.from('app_settings').select('value').eq('key', EMBED_LOCK).maybeSingle();
-      if (data?.value && Date.parse(data.value as string) > Date.now()) return; // a job is running, or Google asked to wait
-      await setEmbedLock(db, EMBED_LEASE_MS);
+      const { data: got, error } = await db.rpc('try_job_lock', { p_name: EMBED_LOCK, p_seconds: EMBED_LEASE_S });
+      if (error) throw error;
+      if (!got) return; // a job is running, or Google asked to wait
       try {
         await embedMissing(db, key, limit);
         await setEmbedLock(db, 0);
       } catch (e) {
         if (e instanceof GeminiError && e.problem === 'quota') {
-          await setEmbedLock(db, QUOTA_PAUSE_MS);
+          await setEmbedLock(db, QUOTA_PAUSE_S);
           console.error('embed paused 60s: Google rate limit');
           return;
         }
@@ -107,8 +113,9 @@ Hard rules:
 4. NEVER suggest changing a threshold, set point, dose limit, flow limit, UVT limit, temperature limit, model, lamp count or polarity, and never suggest resetting lamp hours, to clear an alarm.
    If the manual's solution is a setting, write it as a CHECK: "בדוק שהערך תואם לערך המאושר באתר" and name the site value. If that site value is "לא נקבע", say it must be checked with the person in charge (מני).
 5. "Ready", "On" or a lit lamp is NOT proof of disinfection. "Screen Off" and Tech Monitor "Lamp Off" are NOT electrical isolation.
-6. If any step involves opening the unit or cabinets, electrical parts, the lamp, the quartz sleeve, sensors in the water path, or draining, list the needed safetyGates
+6. If any step involves opening the unit or cabinets, electrical parts, the lamp, the quartz sleeve, sensors, or draining, list the needed safetyGates
    (electrical_isolation, pressure_release, hot_lamp, uv_exposure). Otherwise safetyGates is [].
+   Site rule: before ANY physical work on the unit a general power disconnect is required, so such an answer always includes electrical_isolation.
 7. If the situation may have let water pass with too little UV dose (dose / UVT / flow above limit / lamp failure while water flowed), set sampleFirst=true:
    the first action is a water sample for lab testing according to the site procedure.
 8. role per step: operator = reading screens, acknowledging, simple checks; authorized = trained technician work on the unit (lamp, sleeve, sensors, CIP);
@@ -160,8 +167,10 @@ async function ask(req: Request, db: SupabaseClient, key: string, body: Row) {
   const cr = codeRow.data as Row | null;
   const codeLine = cr ? `The question is about event code ${cr.code} "${cr.event_log_text}" (${cr.name_he}): ${cr.meaning_he}` : '';
 
+  const codeDeviation = cr !== null && DEVIATION_CATEGORIES.includes(String(cr.category));
+
   if (relevant.length === 0) {
-    const out = { status: 'not_found', missingHe: 'לא נמצא קטע מתאים בספר היצרן לשאלה הזו.', sources: [] };
+    const out = { status: 'not_found', missingHe: 'לא נמצא קטע מתאים בספר היצרן לשאלה הזו.', sampleFirst: codeDeviation, sources: [] };
     await db.from('chat_log').insert({ device_id: deviceId, question, input_type: inputType, status: 'not_found', answer: out });
     return json(req, { ...out, remaining: dailyLimit() - used });
   }
@@ -212,14 +221,23 @@ async function ask(req: Request, db: SupabaseClient, key: string, body: Row) {
   const sources = [...cited].filter((l) => byLabel.has(l)).map((l) => sourceOf(byLabel.get(l) as Row));
 
   const answered = out.status === 'answered' && sources.length > 0;
-  const sampleFirst = Boolean(out.sampleFirst) || (cr !== null && DEVIATION_CATEGORIES.includes(String(cr.category)));
+  const sampleFirst = Boolean(out.sampleFirst) || codeDeviation;
+
+  // Site rule (Meni, 1.12.2026): before any physical work on the unit – a general power disconnect.
+  // The model's gates are not trusted alone: a physical action in any step also adds electrical isolation.
+  let gates = (out.safetyGates ?? []).filter((g) => GATES.includes(g));
+  if (gates.length > 0 || steps.some((st) => PHYSICAL_WORK.test(st.textHe))) {
+    gates = ['electrical_isolation', ...gates.filter((g) => g !== 'electrical_isolation')];
+  }
+  // the "what to do now" line is shown only when it cites a real excerpt
+  const nowCited = (out.citesNow ?? []).some((c) => byLabel.has(String(c).replace(/[[\]]/g, '')));
   const result = answered
     ? {
         status: 'answered',
-        nowHe: out.nowHe,
+        nowHe: nowCited ? out.nowHe : undefined,
         steps,
         doneWhenHe: out.doneWhenHe || undefined,
-        safetyGates: (out.safetyGates ?? []).filter((g) => GATES.includes(g)),
+        safetyGates: gates,
         sampleFirst,
         sources,
       }
@@ -324,6 +342,7 @@ async function status(req: Request, db: SupabaseClient) {
     geminiKey: k ? 'set' : 'missing',
     keySource: k?.source,
     keyHint: k ? `…${k.key.slice(-4)}` : undefined,
+    adminCodeSet: Boolean(Deno.env.get('ADMIN_CODE')),
     chunks: total.count ?? 0,
     searchable: (total.count ?? 0) - (missing.count ?? 0),
     dailyLimit: dailyLimit(),
@@ -333,12 +352,27 @@ async function status(req: Request, db: SupabaseClient) {
 // Gemini keys: AI Studio now issues authorization keys ("AQ." + token, may contain dots);
 // older standard keys started with "AIza". No prefix is required: Google itself decides below.
 const KEY_FORMAT = /^[A-Za-z0-9._~+/=-]{20,2048}$/;
+const ADMIN_ATTEMPTS = 'admin:set_key';
 
 async function setKey(req: Request, db: SupabaseClient, body: Row) {
   const code = String(body.code ?? '').trim();
   const newKey = String(body.key ?? '').replace(/\s+/g, '').replace(/^["']+|["']+$/g, '');
   const name = String(body.name ?? '').slice(0, 80);
-  if (!safeEqualText(code, requireEnv('ACCESS_CODE'))) return json(req, { ok: false, reason: 'wrong_code' });
+  // Only Meni changes the key: ADMIN_CODE (a server secret). Until it is set, the team code still works.
+  // 5 wrong codes within 10 minutes lock key changes for everyone for 10 minutes.
+  const since = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+  const { count: wrong } = await db
+    .from('access_attempts')
+    .select('id', { count: 'exact', head: true })
+    .eq('device_id', ADMIN_ATTEMPTS)
+    .eq('ok', false)
+    .gte('attempted_at', since);
+  if ((wrong ?? 0) >= 5) return json(req, { ok: false, reason: 'locked' });
+  const adminCode = Deno.env.get('ADMIN_CODE') || requireEnv('ACCESS_CODE');
+  if (!safeEqualText(code, adminCode)) {
+    await db.from('access_attempts').insert({ device_id: ADMIN_ATTEMPTS, ok: false });
+    return json(req, { ok: false, reason: 'wrong_code' });
+  }
   if (!KEY_FORMAT.test(newKey)) return json(req, { ok: false, reason: 'bad_format' });
 
   // real check against Google: the same embedding call the manual search needs
@@ -355,7 +389,7 @@ async function setKey(req: Request, db: SupabaseClient, body: Row) {
 
   const { error } = await db.from('app_settings').upsert({ key: 'gemini_api_key', value: newKey, updated_by: name, updated_at: new Date().toISOString() });
   if (error) throw error;
-  if (!warning) backgroundEmbed(db, newKey, 300);
+  if (!warning) backgroundEmbed(db, newKey, 150);
   return json(req, { ok: true, keyHint: `…${newKey.slice(-4)}`, warning });
 }
 
