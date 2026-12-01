@@ -7,7 +7,7 @@ export type Route =
   | { name: 'fault'; key: string }
   | { name: 'howto' }
   | { name: 'proc'; key: string }
-  | { name: 'ask'; q: string; voice: boolean }
+  | { name: 'ask'; q: string; voice: boolean; chat: boolean }
   | { name: 'settings' };
 
 export function parseHash(hash: string): Route {
@@ -24,8 +24,10 @@ export function parseHash(hash: string): Route {
     case 'proc':
       return arg ? { name: 'proc', key: arg } : { name: 'howto' };
     case 'ask': {
+      // ?voice = the question was spoken; ?chat = the technician asked the chat explicitly (topic or "מה עושים?" button)
       const voice = arg.endsWith('?voice');
-      return { name: 'ask', q: voice ? arg.slice(0, -6) : arg, voice };
+      const chat = arg.endsWith('?chat');
+      return { name: 'ask', q: voice ? arg.slice(0, -6) : chat ? arg.slice(0, -5) : arg, voice, chat };
     }
     case 'settings':
       return { name: 'settings' };

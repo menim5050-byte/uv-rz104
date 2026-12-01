@@ -1,7 +1,8 @@
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { BidiText } from '../components/BidiText';
 import { Card, Ltr, PrimaryButton, RoleTag, SourceDrawer, VerificationTag } from '../components/ui';
 import { safetyGateLabel } from '../lib/labels';
+import { clearProgress, loadProgress, saveProgress } from '../lib/progress';
 import { gatesFor, stepGates, stripGateTokens } from '../lib/safety';
 import { go } from '../lib/router';
 import type { Procedure, SiteValue, SourceDocument, UnitProfile } from '../types/content';
@@ -64,6 +65,15 @@ export function ProcedureScreen({
 }) {
   const [phase, setPhase] = useState<Phase>({ kind: 'intro' });
   const [cleared, setCleared] = useState<Set<number>>(() => new Set());
+  // saved progress from an earlier visit (reload, sleeping phone); gates are asked again on resume
+  const [saved, setSaved] = useState(() => (procedure ? loadProgress(`proc:${procedure.key}`) : null));
+  const [target, setTarget] = useState(0);
+  const progressId = procedure ? `proc:${procedure.key}` : '';
+  useEffect(() => {
+    if (!progressId) return;
+    if (phase.kind === 'step') saveProgress(progressId, { step: phase.i });
+    if (phase.kind === 'done') clearProgress(progressId);
+  }, [phase, progressId]);
   const steps = useMemo(() => (procedure ? [...procedure.steps].sort((a, b) => a.order - b.order) : []), [procedure]);
   const perStep = useMemo(() => steps.map((s) => stepGates(s.instructionHe)), [steps]);
   const hasStepGates = perStep.some((g) => g.length > 0);
@@ -88,7 +98,10 @@ export function ProcedureScreen({
   const docTitle = doc ? `${doc.code} ${doc.revision}` : undefined;
   const settings = isSettingsCard(procedure.key);
   const notRelevant = procedure.condition === 'if_ultrasonic_installed' && unit.hasUltrasonicCleaner === false;
-  const start = () => (gates.length > 0 ? setPhase({ kind: 'gate', i: 0 }) : enterStep(0));
+  const start = (from = 0) => {
+    setTarget(from);
+    return gates.length > 0 ? setPhase({ kind: 'gate', i: 0 }) : enterStep(from);
+  };
 
   if (phase.kind === 'intro') {
     return (
@@ -132,8 +145,29 @@ export function ProcedureScreen({
           )}
         </Card>
 
+        {saved && saved.step > 0 && saved.step < steps.length && (
+          <Card className="space-y-3 border-accent/60">
+            <p className="row-iso">
+              עצרת בשלב {saved.step + 1} מתוך {steps.length}. בהמשך נבקש שוב את בדיקת הבטיחות של השלב.
+            </p>
+            <div className="grid grid-cols-2 gap-3">
+              <PrimaryButton onClick={() => start(saved.step)}>המשך משלב {saved.step + 1}</PrimaryButton>
+              <PrimaryButton
+                tone="plain"
+                onClick={() => {
+                  clearProgress(progressId);
+                  setSaved(null);
+                }}
+              >
+                התחל מחדש
+              </PrimaryButton>
+            </div>
+          </Card>
+        )}
         {steps.length > 0 ? (
-          <PrimaryButton onClick={start}>התחל</PrimaryButton>
+          <PrimaryButton tone={saved && saved.step > 0 ? 'plain' : 'accent'} onClick={() => start(0)}>
+            {saved && saved.step > 0 ? 'התחל מהשלב הראשון' : 'התחל'}
+          </PrimaryButton>
         ) : (
           <p className="row-iso text-quiet">לנוהל הזה עוד אין שלבים.</p>
         )}
@@ -169,7 +203,7 @@ export function ProcedureScreen({
       <SafetyGateCheck
         key={gates[phase.i]}
         gate={gates[phase.i]}
-        onConfirmed={() => (phase.i + 1 < gates.length ? setPhase({ kind: 'gate', i: phase.i + 1 }) : enterStep(0))}
+        onConfirmed={() => (phase.i + 1 < gates.length ? setPhase({ kind: 'gate', i: phase.i + 1 }) : enterStep(target))}
       />
     );
   }

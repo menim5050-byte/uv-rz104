@@ -174,7 +174,9 @@ export type AssistProblem = 'limit_reached' | 'no_key' | 'key_invalid' | 'key_pe
 export type AnswerSource = SourceRef & { section?: string };
 
 export interface AskAnswer {
-  status: 'answered' | 'not_found' | AssistProblem;
+  status: 'answered' | 'not_found' | 'excerpts' | AssistProblem;
+  problem?: AssistProblem; // with 'excerpts': why Gemini could not answer
+  excerpts?: (AnswerSource & { text: string })[]; // with 'excerpts': manual text and pages
   nowHe?: string;
   steps?: { textHe: string; role: Role; source: AnswerSource }[];
   doneWhenHe?: string;

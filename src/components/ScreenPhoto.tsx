@@ -98,7 +98,7 @@ export function ScreenPhoto({ token, codes, online }: { token: string; codes: Ev
               <div className="grid gap-2">
                 {ec && <PrimaryButton onClick={() => go(`fault/event:${ec.code}`)}>נכון, פתח את הקוד</PrimaryButton>}
                 {!ec && reading.messageText && (
-                  <PrimaryButton onClick={() => go(`ask/${encodeURIComponent(`במסך הבקר כתוב: "${reading.messageText}". מה זה אומר ומה עושים?`)}`)}>
+                  <PrimaryButton onClick={() => go(`ask/${encodeURIComponent(`במסך הבקר כתוב: "${reading.messageText}". מה זה אומר ומה עושים?`)}?chat`)}>
                     שאל מה עושים
                   </PrimaryButton>
                 )}

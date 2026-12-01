@@ -48,8 +48,7 @@ export function AskBar({ token, online, codes }: { token: string; online: boolea
             setQ(e.target.value);
             setNotFound(null);
           }}
-          placeholder={online ? 'שאל שאלה…' : 'הצ׳אט דורש רשת'}
-          disabled={!online}
+          placeholder="מספר קוד או שאלה…"
           className="min-h-12 min-w-0 flex-1 bg-transparent px-2 text-lg text-ink placeholder:text-quiet disabled:opacity-50"
         />
         <button
@@ -65,7 +64,7 @@ export function AskBar({ token, online, codes }: { token: string; online: boolea
         </button>
         <button
           type="submit"
-          disabled={!online || !q.trim()}
+          disabled={!q.trim()}
           className="min-h-12 shrink-0 rounded-lg bg-accent px-4 text-lg font-semibold text-white disabled:opacity-40"
         >
           שלח

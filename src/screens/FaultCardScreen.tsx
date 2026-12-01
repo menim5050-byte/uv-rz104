@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Card, Ltr, PrimaryButton, RoleTag, SourceDrawer, VerificationTag } from '../components/ui';
 import { BidiText } from '../components/BidiText';
 import { safetyGateLabel, severityLabel } from '../lib/labels';
 import { go } from '../lib/router';
+import { clearProgress, loadProgress, saveProgress } from '../lib/progress';
 import { gatesFor } from '../lib/safety';
 import type { EventCode, FaultTree, FaultTreeStep, SafetyGate, SourceDocument } from '../types/content';
 
@@ -132,7 +133,7 @@ function CodeCard({ ec, documents }: { ec: EventCode; documents: SourceDocument[
         <p className="row-iso text-sm text-quiet">חומרה: {severityLabel[ec.severity]}</p>
         <SourceDrawer source={ec.source} docTitle={d ? `${d.code} ${d.revision}` : undefined} />
       </Card>
-      <PrimaryButton onClick={() => go(`ask/${encodeURIComponent(question)}`)}>מה עושים? (תשובה מספר היצרן)</PrimaryButton>
+      <PrimaryButton onClick={() => go(`ask/${encodeURIComponent(question)}?chat`)}>מה עושים? (תשובה מספר היצרן)</PrimaryButton>
       <p className="row-iso text-sm text-quiet">כרטיס צעד־אחר־צעד מאושר לקוד הזה עוד לא נכתב. התשובה תיבנה מפרק 11 בספר, עם מספרי עמודים.</p>
     </div>
   );
@@ -151,6 +152,18 @@ export function FaultCardScreen({
   const [path, setPath] = useState<string[]>([]);
 
   const ordered = useMemo(() => (tree ? [...tree.steps].sort((a, b) => a.order - b.order) : []), [tree]);
+
+  // where the technician stopped (reload, sleeping phone); the step's safety gate is asked again on resume
+  const progressId = tree ? `fault:${tree.key}` : '';
+  const [saved, setSaved] = useState(() => {
+    const p = tree ? loadProgress(`fault:${tree.key}`) : null;
+    return p?.stepId && tree?.steps.some((s) => s.id === p.stepId) ? p : null;
+  });
+  useEffect(() => {
+    if (!progressId) return;
+    if (phase.kind === 'step') saveProgress(progressId, { step: ordered.findIndex((s) => s.id === phase.id), stepId: phase.id, path });
+    if (phase.kind === 'resolved' || phase.kind === 'stop') clearProgress(progressId);
+  }, [phase, path, progressId, ordered]);
 
   if (!tree && eventCode) return <CodeCard ec={eventCode} documents={documents} />;
   if (!tree) {
@@ -211,7 +224,31 @@ export function FaultCardScreen({
             <p className="row-iso text-lg"><BidiText text={tree.firstActionHe} /></p>
           </div>
 
-          <PrimaryButton onClick={() => ordered[0] && setPhase({ kind: 'step', id: ordered[0].id })}>
+          {saved?.stepId && (
+            <Card className="space-y-3 border-accent/60">
+              <p className="row-iso">עצרת בבדיקה הזו באמצע. בהמשך נבקש שוב את בדיקת הבטיחות של השלב.</p>
+              <div className="grid grid-cols-2 gap-3">
+                <PrimaryButton
+                  onClick={() => {
+                    setPath(saved.path ?? []);
+                    setPhase({ kind: 'step', id: saved.stepId as string });
+                  }}
+                >
+                  המשך מאיפה שעצרתי
+                </PrimaryButton>
+                <PrimaryButton
+                  tone="plain"
+                  onClick={() => {
+                    clearProgress(progressId);
+                    setSaved(null);
+                  }}
+                >
+                  התחל מחדש
+                </PrimaryButton>
+              </div>
+            </Card>
+          )}
+          <PrimaryButton tone={saved?.stepId ? 'plain' : 'accent'} onClick={() => ordered[0] && setPhase({ kind: 'step', id: ordered[0].id })}>
             התחל בדיקה
           </PrimaryButton>
           <SourceDrawer source={tree.source} docTitle={docTitle(tree.source.documentId)} />
