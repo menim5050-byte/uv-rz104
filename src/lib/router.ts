@@ -6,6 +6,7 @@ export type Route =
   | { name: 'faults' }
   | { name: 'fault'; key: string }
   | { name: 'howto' }
+  | { name: 'proc'; key: string }
   | { name: 'ask'; q: string; voice: boolean }
   | { name: 'settings' };
 
@@ -20,6 +21,8 @@ export function parseHash(hash: string): Route {
       return arg ? { name: 'fault', key: arg } : { name: 'faults' };
     case 'howto':
       return { name: 'howto' };
+    case 'proc':
+      return arg ? { name: 'proc', key: arg } : { name: 'howto' };
     case 'ask': {
       const voice = arg.endsWith('?voice');
       return { name: 'ask', q: voice ? arg.slice(0, -6) : arg, voice };

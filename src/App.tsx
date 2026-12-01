@@ -1,4 +1,5 @@
 import { useCallback, useEffect } from 'react';
+import { BidiText } from './components/BidiText';
 import { Shell } from './components/Shell';
 import { Ltr } from './components/ui';
 import { useAccess } from './hooks/useAccess';
@@ -11,6 +12,7 @@ import { FaultCardScreen } from './screens/FaultCardScreen';
 import { FaultListScreen } from './screens/FaultListScreen';
 import { HomeScreen } from './screens/HomeScreen';
 import { AskScreen } from './screens/AskScreen';
+import { ProcedureScreen } from './screens/ProcedureScreen';
 import { HowtoScreen, SettingsScreen } from './screens/OtherScreens';
 
 export default function App() {
@@ -96,6 +98,14 @@ export default function App() {
           <HowtoScreen procedures={bundle.procedures} unit={bundle.unit} />
         </Shell>
       );
+    case 'proc': {
+      const procedure = bundle.procedures.find((p) => p.key === route.key);
+      return (
+        <Shell title={procedure ? <BidiText text={procedure.titleHe} /> : 'נוהל'} showBack {...common}>
+          <ProcedureScreen key={route.key} procedure={procedure} documents={bundle.documents} siteValues={bundle.siteValues} unit={bundle.unit} />
+        </Shell>
+      );
+    }
     case 'ask':
       return (
         <Shell title="שאלה" showBack {...common}>

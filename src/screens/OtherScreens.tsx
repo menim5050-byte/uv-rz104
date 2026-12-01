@@ -1,70 +1,106 @@
 import { useCallback, useEffect, useState } from 'react';
 import { BidiText } from '../components/BidiText';
-import { Card, PrimaryButton, RoleTag } from '../components/ui';
+import { Card, PrimaryButton, RoleTag, VerificationTag } from '../components/ui';
 import { assist, AuthError } from '../lib/api';
 import { go } from '../lib/router';
 import { readLocal, writeLocal } from '../lib/storage';
 import type { AssistStatus, Procedure, UnitProfile } from '../types/content';
+import { isSettingsCard } from './ProcedureScreen';
 
-// Topics from chapters 9–10 of PE12A000E. Until reviewed procedure cards are loaded, each topic is answered from the manual.
-const TOPICS: { title: string; q: string; ltr?: string }[] = [
+// Topics from chapters 9–10 of PE12A000E that have no fixed card yet: each one is answered from the manual through the chat.
+// "card" = the fixed card that replaces the topic once it is loaded.
+const TOPICS: { title: string; q: string; ltr?: string; card?: string }[] = [
   { title: 'החלפת מנורת UV', q: 'איך מחליפים מנורת UV, צעד אחר צעד?' },
   { title: 'ניקוי או החלפת שרוול קוורץ וטבעות O', q: 'איך מנקים או מחליפים שרוול קוורץ וטבעות O-ring?' },
   { title: 'ניקוי כימי', ltr: 'CIP', q: 'איך מבצעים ניקוי כימי CIP, צעד אחר צעד?' },
   { title: 'דיגום מיקרוביאלי', q: 'איך לוקחים דגימה מיקרוביאלית מהמערכת?' },
   { title: 'סבב בדיקה שגרתי', ltr: 'Walk-Around', q: 'מה בודקים בסבב הבדיקה השגרתי Walk-Around Inspection Tour?' },
   { title: 'כיבוי והפעלה של המערכת', q: 'איך מכבים ואיך מפעילים את המערכת בצורה נכונה?' },
-  { title: 'בדיקת מנורות המערכת', q: 'איך בודקים את מנורות המערכת (Testing System Lamps)?' },
+  { title: 'בדיקת מנורות המערכת', q: 'איך בודקים את מנורות המערכת (Testing System Lamps)?', card: 'cfg-07-lamp-test' },
   { title: 'ניקוי או החלפת מוליך הגל של חיישן העוצמה', q: 'איך מנקים או מחליפים את ה-UV Intensity Wave Guide?' },
-  { title: 'בדיקה והחלפה של חיישני UVIS', q: 'איך בודקים ומחליפים חיישני UVIS?' },
+  { title: 'בדיקה והחלפה של חיישני UVIS', q: 'איך בודקים ומחליפים חיישני UVIS?', card: 'cfg-06-sensor-check' },
   { title: 'בדיקת מאווררי הקירור', q: 'איך בודקים ומנקים את מאווררי הקירור של מודול הבאלסט?' },
   { title: 'ניקוי אולטרסוני (אם מותקן)', q: 'איך עוצרים ומפעילים את הניקוי האולטרסוני?' },
   { title: 'צפייה ביומן האירועים ואישור התראות', q: 'איך רואים את יומן האירועים ומאשרים התראות?' },
 ];
 
-export function HowtoScreen({ procedures, unit }: { procedures: Procedure[]; unit: UnitProfile }) {
+function ProcedureList({ items, unit }: { items: Procedure[]; unit: UnitProfile }) {
   return (
-    <div className="space-y-3">
-      {procedures.length > 0 && (
-        <ul className="space-y-2">
-          {procedures.map((p) => {
-            const notRelevant = p.condition === 'if_ultrasonic_installed' && unit.hasUltrasonicCleaner === false;
-            return (
-              <li key={p.key}>
-                <div className="row-iso flex min-h-16 items-center gap-3 rounded-xl border border-line bg-card px-4 py-3">
-                  <span className="flex-1">
-                    <span className="block font-semibold"><BidiText text={p.titleHe} /></span>
-                    {p.condition === 'if_ultrasonic_installed' && (
-                      <span className="text-sm text-quiet">{notRelevant ? 'הנוהל לא רלוונטי ליחידה שלך' : 'רק אם מותקן'}</span>
-                    )}
-                  </span>
-                  <RoleTag role={p.role} />
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      <ul className="space-y-2">
-        {TOPICS.map((t) => (
-          <li key={t.title}>
+    <ul className="space-y-2">
+      {items.map((p) => {
+        const notRelevant = p.condition === 'if_ultrasonic_installed' && unit.hasUltrasonicCleaner === false;
+        return (
+          <li key={p.key}>
             <button
               type="button"
-              onClick={() => go(`ask/${encodeURIComponent(t.q)}`)}
-              className="row-iso flex min-h-16 w-full items-center rounded-xl border border-line bg-card px-4 text-start font-semibold"
+              onClick={() => go(`proc/${p.key}`)}
+              className="row-iso flex min-h-16 w-full items-center gap-3 rounded-xl border border-line bg-card px-4 py-3 text-start"
             >
-              {t.title}
-              {t.ltr && (
-                <>
-                  {' '}
-                  <span dir="ltr" className="inline-block text-quiet">({t.ltr})</span>
-                </>
-              )}
+              <span className="flex-1">
+                <span className="block font-semibold"><BidiText text={p.titleHe} /></span>
+                <span className="text-sm text-quiet">
+                  {p.steps.length} שלבים
+                  {p.condition === 'if_ultrasonic_installed' && (notRelevant ? ' · לא רלוונטי ליחידה שלך' : ' · רק אם מותקן')}
+                </span>
+              </span>
+              <span className="flex flex-col items-end gap-1">
+                <RoleTag role={p.role} />
+                <VerificationTag status={p.source.verification} />
+              </span>
             </button>
           </li>
-        ))}
-      </ul>
-      <p className="row-iso text-sm text-quiet">כל נושא נפתח כתשובה מספר היצרן, עם מספרי עמודים ושער בטיחות לפני עבודה ביחידה.</p>
+        );
+      })}
+    </ul>
+  );
+}
+
+export function HowtoScreen({ procedures, unit }: { procedures: Procedure[]; unit: UnitProfile }) {
+  const byKey = (a: Procedure, b: Procedure) => a.key.localeCompare(b.key);
+  const maintenance = procedures.filter((p) => !isSettingsCard(p.key)).sort(byKey);
+  const settings = procedures.filter((p) => isSettingsCard(p.key)).sort(byKey);
+  const topics = TOPICS.filter((t) => !t.card || !procedures.some((p) => p.key === t.card));
+
+  return (
+    <div className="space-y-6">
+      {maintenance.length > 0 && (
+        <section>
+          <h2 className="mb-2 text-sm font-semibold text-quiet">תחזוקה ובדיקות</h2>
+          <ProcedureList items={maintenance} unit={unit} />
+        </section>
+      )}
+
+      {settings.length > 0 && (
+        <section>
+          <h2 className="mb-1 text-sm font-semibold text-quiet">הגדרות וכיול בבקר</h2>
+          <p className="row-iso mb-2 text-sm text-warn">רק לטכנאי מורשה. לפני שינוי הגדרה – גיבוי תצורה.</p>
+          <ProcedureList items={settings} unit={unit} />
+        </section>
+      )}
+
+      <section>
+        <h2 className="mb-2 text-sm font-semibold text-quiet">נושאים נוספים – תשובה מספר היצרן דרך הצ׳אט</h2>
+        <ul className="space-y-2">
+          {topics.map((t) => (
+            <li key={t.title}>
+              <button
+                type="button"
+                onClick={() => go(`ask/${encodeURIComponent(t.q)}`)}
+                className="row-iso flex min-h-16 w-full items-center rounded-xl border border-line bg-card px-4 text-start font-semibold"
+              >
+                {t.title}
+                {t.ltr && (
+                  <>
+                    {' '}
+                    <span dir="ltr" className="inline-block text-quiet">({t.ltr})</span>
+                  </>
+                )}
+              </button>
+            </li>
+          ))}
+        </ul>
+        <p className="row-iso mt-2 text-sm text-quiet">נושא מהרשימה הזו נענה דרך הצ׳אט, עם מספרי עמודים. הוא דורש רשת ומפתח Gemini פעיל.</p>
+      </section>
     </div>
   );
 }
