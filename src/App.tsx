@@ -2,7 +2,7 @@ import { useCallback, useEffect } from 'react';
 import { BidiText } from './components/BidiText';
 import { Shell } from './components/Shell';
 import { Ltr } from './components/ui';
-import { useAccess } from './hooks/useAccess';
+import { isOpenAccess, useAccess } from './hooks/useAccess';
 import { useContentBundle } from './hooks/useContentBundle';
 import { useOnline } from './hooks/useOnline';
 import { useRoute } from './lib/router';
@@ -17,16 +17,23 @@ import { HowtoScreen, SettingsScreen } from './screens/OtherScreens';
 
 export default function App() {
   const online = useOnline();
-  const { state: access, submit, signOut, markExpired, renew } = useAccess();
+  const { state: access, submit, signOut, markExpired, renew, connect } = useAccess();
   const route = useRoute();
 
   useEffect(() => {
     document.documentElement.classList.toggle('hc', readLocal('uv.highContrast') === '1');
   }, []);
 
-  const onAuthLost = useCallback(() => signOut(), [signOut]);
+  // open entry: a refused token just gets a new one; with the team code back, the code screen returns
+  const onAuthLost = useCallback(() => (isOpenAccess() ? void connect() : signOut()), [signOut, connect]);
   const token = access.status === 'granted' ? access.token : null;
   const content = useContentBundle(token, online, onAuthLost, markExpired);
+
+  // open entry: an expired token is renewed by itself when there is network
+  const expired = access.status === 'granted' && access.expired;
+  useEffect(() => {
+    if (expired && online && isOpenAccess()) void renew('');
+  }, [expired, online, renew]);
 
   if (access.status !== 'granted') {
     return (
@@ -34,6 +41,8 @@ export default function App() {
         error={access.status === 'needs_code' ? access.error : undefined}
         checking={access.status === 'checking'}
         onSubmit={(code, name) => submit(code, name, online)}
+        mode={access.status === 'checking' ? 'connecting' : access.retry ? 'retry' : 'code'}
+        onRetry={() => void connect()}
       />
     );
   }

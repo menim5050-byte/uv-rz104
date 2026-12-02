@@ -6,13 +6,44 @@ export function AccessScreen({
   error,
   checking,
   onSubmit,
+  mode = 'code',
+  onRetry,
 }: {
   error?: string;
   checking: boolean;
   onSubmit: (code: string, name: string) => void;
+  mode?: 'connecting' | 'retry' | 'code'; // open entry (no code) unless the server asks for the team code
+  onRetry?: () => void;
 }) {
   const [code, setCode] = useState('');
   const [name, setName] = useState(() => readLocal('uv.userName') ?? '');
+
+  if (mode !== 'code') {
+    return (
+      <div className="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center px-5 py-10 text-center">
+        <div className="text-3xl font-bold" dir="ltr">
+          UV RZ104
+        </div>
+        <div className="mt-1 text-quiet">עוזר טכנאי לשטח</div>
+        {mode === 'connecting' ? (
+          <p className="mt-8 text-lg" role="status">
+            מתחבר…
+          </p>
+        ) : (
+          <>
+            {error && (
+              <p role="alert" className="row-iso mt-8 rounded-lg border border-danger/50 bg-danger/10 p-3 text-danger">
+                {error}
+              </p>
+            )}
+            <button type="button" onClick={onRetry} className="mt-4 min-h-14 w-full rounded-xl bg-accent px-4 text-lg font-semibold text-white">
+              נסה שוב
+            </button>
+          </>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center px-5 py-10">

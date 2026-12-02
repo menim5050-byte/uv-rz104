@@ -51,7 +51,8 @@ The approved specs are the three gate documents (Gate 1 spec, Gate 2 logic, Gate
 ## Tech
 
 - React + TypeScript + Vite + Tailwind CSS v4, PWA (vite-plugin-pwa), base path `/uv-rz104/`.
-- Supabase: all tables have RLS on with no public policies. Only Edge Functions read and write, after checking the team-code token.
+- Supabase: all tables have RLS on with no public policies. Only Edge Functions read and write, after checking the device token.
+- **Open entry (Meni, 2.12.2026):** no team code to enter the app – whoever has the link gets in. `verify-access` gives a device token without a code (`OPEN_ACCESS = true`, at most 20 tokens per IP per 10 minutes); the app connects by itself, renews an expired token by itself, and has no sign-out. Setting `OPEN_ACCESS = false` and redeploying brings the code screen back. Only the manager section (Gemini key) keeps a code: `ADMIN_CODE` (the team code until it is set).
 - Hebrew RTL UI. Wrap English terms, codes and units in LTR (`<Ltr>` or `<BidiText>`).
 - Theme: Dark Industrial – bg #0F172A, cards #1E293B, accent #3B82F6; red for warnings only.
 - Bash only (no PowerShell).

@@ -5,6 +5,7 @@ import { assist, AuthError } from '../lib/api';
 import { figuresOnDevice, onFiguresChanged, syncFigures } from '../lib/figures';
 import { go } from '../lib/router';
 import { readLocal, writeLocal } from '../lib/storage';
+import { isOpenAccess } from '../hooks/useAccess';
 import type { AssistStatus, FigureRef, Procedure, UnitProfile } from '../types/content';
 import { isSettingsCard } from './ProcedureScreen';
 import { TOPICS } from '../lib/topics';
@@ -287,13 +288,17 @@ export function SettingsScreen({
   const [hc, setHc] = useState(() => readLocal('uv.highContrast') === '1');
   const [showAdmin, setShowAdmin] = useState(false);
   const [confirmOut, setConfirmOut] = useState(false);
+  // open entry (no team code): no sign-out and no code renewal; only the manager section keeps a code
+  const open = isOpenAccess();
   return (
     <div className="space-y-4">
-      {expired && <RenewCard online={online} onRenew={onRenew} />}
-      <Card>
-        <div className="text-sm text-quiet">שם ביומן</div>
-        <div className="mt-1 text-lg">{userName}</div>
-      </Card>
+      {expired && !open && <RenewCard online={online} onRenew={onRenew} />}
+      {userName && (
+        <Card>
+          <div className="text-sm text-quiet">שם ביומן</div>
+          <div className="mt-1 text-lg">{userName}</div>
+        </Card>
+      )}
       <FiguresCard token={token} online={online} figures={figures} contentVersion={contentVersion} />
       <Card>
         <label className="row-iso flex min-h-12 items-center justify-between gap-3">
@@ -323,7 +328,7 @@ export function SettingsScreen({
         </PrimaryButton>
       )}
 
-      {confirmOut ? (
+      {open ? null : confirmOut ? (
         <Card className="space-y-3 border-warn/60">
           <p className="row-iso">
             ביציאה צריך להקליד שוב את קוד הצוות, <span className="font-semibold">ובלי רשת אי אפשר להיכנס</span> ולפתוח את הכרטיסים.

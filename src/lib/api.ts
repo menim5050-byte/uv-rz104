@@ -36,7 +36,7 @@ async function callFunction<T>(name: string, body: unknown, token?: string, time
 }
 
 export type VerifyAccessResult =
-  | { ok: true; token: string; expiresAt: string }
+  | { ok: true; token: string; expiresAt: string; open?: boolean } // open = entry without the team code
   | { ok: false; reason: 'wrong_code' | 'locked'; retryAfterSec?: number };
 
 export function verifyAccess(code: string, deviceId: string): Promise<VerifyAccessResult> {
