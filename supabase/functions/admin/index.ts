@@ -35,6 +35,7 @@ Deno.serve(async (req) => {
           procedure_steps: 'id',
           maintenance_tasks: 'id',
           parts: 'part_number',
+          figures: 'page', // manual figures under procedure steps (2.12.2026)
         };
         const table = String(body.table ?? '');
         if (!keys[table]) return json(req, { error: 'bad_table' }, 400);

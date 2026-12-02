@@ -102,7 +102,7 @@ export default function App() {
       const procedure = bundle.procedures.find((p) => p.key === route.key);
       return (
         <Shell title={procedure ? <BidiText text={procedure.titleHe} /> : 'נוהל'} showBack {...common}>
-          <ProcedureScreen key={route.key} procedure={procedure} documents={bundle.documents} siteValues={bundle.siteValues} unit={bundle.unit} />
+          <ProcedureScreen key={route.key} procedure={procedure} documents={bundle.documents} siteValues={bundle.siteValues} unit={bundle.unit} figures={bundle.figures} />
         </Shell>
       );
     }

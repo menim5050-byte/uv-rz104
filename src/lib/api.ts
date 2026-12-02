@@ -49,6 +49,18 @@ export function fetchContentBundle(token: string, currentVersion: string | null)
   return callFunction<BundleResult>('content-bundle', { currentVersion }, token);
 }
 
+export interface FigureData {
+  page: number;
+  hash: string;
+  mime: string;
+  data: string; // base64
+}
+
+// Up to 12 figure images per call (manual screens and photos).
+export function fetchFigures(token: string, pages: number[]): Promise<{ figures: FigureData[] }> {
+  return callFunction<{ figures: FigureData[] }>('content-bundle', { figurePages: pages }, token, 60_000);
+}
+
 // AI features (chat, screen photo, voice, Gemini key). All need the team token.
 export function assist<T>(token: string, body: Record<string, unknown>, timeoutMs?: number): Promise<T> {
   return callFunction<T>('assist', body, token, timeoutMs);

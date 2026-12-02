@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AuthError, fetchContentBundle, isDemoMode } from '../lib/api';
+import { syncFigures } from '../lib/figures';
 import { loadCachedBundle, saveCachedBundle } from '../lib/storage';
 import { demoBundle } from '../data/demoBundle';
 import type { ContentBundle } from '../types/content';
@@ -46,6 +47,9 @@ export function useContentBundle(
         } else if (cached) {
           setState({ status: 'ready', bundle: cached, source: 'network' });
         }
+        // manual figures: download in the background whatever is missing on the device
+        const current = res.upToDate ? cached : res.bundle;
+        if (current?.figures?.length) void syncFigures(token, current.figures);
       } catch (err) {
         if (cancelled) return;
         if (err instanceof AuthError) {

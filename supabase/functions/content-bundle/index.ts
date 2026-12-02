@@ -22,8 +22,21 @@ Deno.serve(async (req) => {
     const payload = await verifyToken(req.headers.get('x-access-token'), await tokenSecret(), codeVersion());
     if (!payload) return json(req, { error: 'unauthorized' }, 401);
 
-    const { currentVersion } = (await req.json().catch(() => ({}))) as { currentVersion?: string | null };
+    const body = (await req.json().catch(() => ({}))) as { currentVersion?: string | null; figurePages?: unknown };
+
     const db = createClient(requireEnv('SUPABASE_URL'), requireEnv('SUPABASE_SERVICE_ROLE_KEY'));
+
+    // Figure images are fetched apart from the bundle, a few at a time, so a text update does not re-download them.
+    if (body.figurePages !== undefined) {
+      const pages = Array.isArray(body.figurePages)
+        ? [...new Set(body.figurePages.filter((n): n is number => Number.isInteger(n) && n > 0 && n < 10_000))].slice(0, 12)
+        : [];
+      if (!pages.length) return json(req, { error: 'bad_request' }, 400);
+      const { data, error } = await db.from('figures').select('page, hash, mime, data_b64').in('page', pages);
+      if (error) throw error;
+      return json(req, { figures: (data ?? []).map((f) => ({ page: f.page, hash: f.hash, mime: f.mime, data: f.data_b64 })) });
+    }
+    const { currentVersion } = body;
 
     const meta = await db.from('content_meta').select('version, updated_at').eq('id', 1).maybeSingle();
     if (meta.error) throw meta.error;
@@ -51,6 +64,9 @@ Deno.serve(async (req) => {
       q('parts'),
       q('field_notes'),
     ]);
+    // index only (no image data): page, hash and size of each figure
+    const figs = await db.from('figures').select('page, hash, width, height, source_document_id, pages, source_type, verification_status').order('page');
+    if (figs.error) throw figs.error;
 
     const unit = unitRows[0] ?? {};
     const bundle = {
@@ -142,6 +158,13 @@ Deno.serve(async (req) => {
         source: src(m),
       })),
       parts: parts.map((p) => ({ partNumber: p.part_number, description: p.description, category: p.category })),
+      figures: ((figs.data ?? []) as Row[]).map((f) => ({
+        page: f.page as number,
+        hash: f.hash as string,
+        width: f.width as number,
+        height: f.height as number,
+        source: src(f),
+      })),
       fieldNotes: notes
         .filter((n) => n.approved)
         .map((n) => ({ targetType: n.target_type, targetId: n.target_id, textHe: n.text_he })),

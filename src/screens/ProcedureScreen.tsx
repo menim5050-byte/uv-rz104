@@ -2,10 +2,11 @@ import { Fragment, useEffect, useMemo, useState } from 'react';
 import { BidiText } from '../components/BidiText';
 import { Card, Ltr, PrimaryButton, RoleTag, SourceDrawer, VerificationTag } from '../components/ui';
 import { safetyGateLabel } from '../lib/labels';
+import { loadFigure, onFiguresChanged } from '../lib/figures';
 import { clearProgress, loadProgress, saveProgress } from '../lib/progress';
 import { gatesFor, stepGates, stripGateTokens } from '../lib/safety';
 import { go } from '../lib/router';
-import type { Procedure, SiteValue, SourceDocument, UnitProfile } from '../types/content';
+import type { FigureRef, Procedure, SiteValue, SourceDocument, UnitProfile } from '../types/content';
 import { SafetyGateCheck } from './FaultCardScreen';
 
 // gate: the card-level gates before step 1 (cards without step gates).
@@ -57,11 +58,13 @@ export function ProcedureScreen({
   documents,
   siteValues,
   unit,
+  figures = [],
 }: {
   procedure: Procedure | undefined;
   documents: SourceDocument[];
   siteValues: SiteValue[];
   unit: UnitProfile;
+  figures?: FigureRef[];
 }) {
   const [phase, setPhase] = useState<Phase>({ kind: 'intro' });
   const [cleared, setCleared] = useState<Set<number>>(() => new Set());
@@ -268,6 +271,7 @@ export function ProcedureScreen({
         <p className="row-iso text-xl leading-relaxed">
           <StepText text={s.instructionHe} siteValues={siteValues} />
         </p>
+        {s.figurePage && <StepFigure page={s.figurePage} figure={figures.find((f) => f.page === s.figurePage)} />}
         {s.cautionHe && (
           <p className="row-iso mt-4 rounded-lg border border-warn/50 bg-warn/10 p-3 text-warn">
             <BidiText text={s.cautionHe} />
@@ -279,11 +283,6 @@ export function ProcedureScreen({
             <BidiText text={s.source.contradictionNote} />
           </p>
         )}
-        {s.figurePage && (
-          <p className="row-iso mt-3 text-sm text-quiet">
-            תמונת המסך בספר: עמ׳ <Ltr>{s.figurePage}</Ltr>
-          </p>
-        )}
         <div className="mt-5 grid grid-cols-2 gap-3">
           <PrimaryButton tone="plain" onClick={() => setPhase(phase.i === 0 ? { kind: 'intro' } : { kind: 'step', i: phase.i - 1 })}>
             הקודם
@@ -293,5 +292,85 @@ export function ProcedureScreen({
         <SourceDrawer source={s.source} docTitle={docTitle} />
       </Card>
     </div>
+  );
+}
+
+// The manual's figure for this step: a screen capture or photo, kept on the device. Tap opens it full screen.
+function StepFigure({ page, figure }: { page: number; figure: FigureRef | undefined }) {
+  const [src, setSrc] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  const [zoomed, setZoomed] = useState(false);
+
+  useEffect(() => {
+    if (!figure) return;
+    let alive = true;
+    const load = () => void loadFigure(figure).then((url) => alive && setSrc(url));
+    load();
+    const off = onFiguresChanged(load);
+    return () => {
+      alive = false;
+      off();
+    };
+  }, [figure]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
+
+  if (!figure || !src) {
+    return (
+      <p className="row-iso mt-3 text-sm text-quiet">
+        תמונת המסך בספר: עמ׳ <Ltr>{page}</Ltr>
+        {figure && ' (התמונה תיטען כשיש רשת)'}
+      </p>
+    );
+  }
+  const label = `איור מהספר, עמוד ${page}`;
+  return (
+    <figure className="mt-4">
+      <button
+        type="button"
+        onClick={() => {
+          setZoomed(false);
+          setOpen(true);
+        }}
+        className="block w-full overflow-hidden rounded-lg border border-line bg-white"
+        aria-label={`${label} – לחץ להגדלה`}
+      >
+        <img
+          src={src}
+          alt={label}
+          width={figure.width}
+          height={figure.height}
+          className="mx-auto h-auto max-h-80 w-auto max-w-full"
+        />
+      </button>
+      <figcaption className="row-iso mt-1 text-sm text-quiet">
+        איור מהספר, עמ׳ <Ltr>{page}</Ltr> · לחץ להגדלה
+      </figcaption>
+      {open && (
+        <div role="dialog" aria-modal="true" aria-label={label} className="fixed inset-0 z-50 flex flex-col bg-black/95">
+          <div className="flex items-center justify-between gap-3 p-3 text-white">
+            <span className="row-iso text-sm">
+              עמ׳ <Ltr>{page}</Ltr> · לחץ על התמונה כדי להגדיל או להקטין
+            </span>
+            <button type="button" onClick={() => setOpen(false)} className="min-h-12 shrink-0 rounded-lg bg-white/15 px-5 text-white">
+              סגור
+            </button>
+          </div>
+          <div className="flex-1 overflow-auto" dir="ltr">
+            <img
+              src={src}
+              alt={label}
+              onClick={() => setZoomed((z) => !z)}
+              className={`mx-auto bg-white ${zoomed ? 'w-[220%] max-w-none' : 'w-full max-w-4xl'}`}
+            />
+          </div>
+        </div>
+      )}
+    </figure>
   );
 }

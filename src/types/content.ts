@@ -122,6 +122,16 @@ export interface SourceDocument {
   revision: string;
 }
 
+// A figure from the manual (screen capture or photo) shown under procedure steps that point to its page.
+// The bundle holds only this index; the image itself is fetched once and kept on the device by its hash.
+export interface FigureRef {
+  page: number;
+  hash: string;
+  width: number;
+  height: number;
+  source: SourceRef;
+}
+
 export interface ContentBundle {
   version: string;
   generatedAt: string;
@@ -135,6 +145,7 @@ export interface ContentBundle {
   maintenanceTasks: MaintenanceTask[];
   parts: { partNumber: string; description: string; category: 'consumable' | 'spare' }[];
   fieldNotes: { targetType: 'tree' | 'step' | 'procedure'; targetId: string; textHe: string }[];
+  figures?: FigureRef[]; // missing in bundles from before 2.12.2026
 }
 
 export interface AskRequest {
