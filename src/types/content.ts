@@ -69,6 +69,7 @@ export interface FaultTreeStep {
   onNo?: string;
   safetyGate: SafetyGate;
   isSettingCheck: boolean; // compare to approved site value, never "change it"
+  figurePage?: number; // manual figure shown under the step (2.12.2026)
   source: SourceRef;
 }
 

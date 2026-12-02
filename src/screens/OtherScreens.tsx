@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { BidiText } from '../components/BidiText';
-import { Card, PrimaryButton, RoleTag, VerificationTag } from '../components/ui';
+import { Card, Ltr, PrimaryButton, RoleTag, VerificationTag } from '../components/ui';
 import { assist, AuthError } from '../lib/api';
+import { figuresOnDevice, onFiguresChanged, syncFigures } from '../lib/figures';
 import { go } from '../lib/router';
 import { readLocal, writeLocal } from '../lib/storage';
-import type { AssistStatus, Procedure, UnitProfile } from '../types/content';
+import type { AssistStatus, FigureRef, Procedure, UnitProfile } from '../types/content';
 import { isSettingsCard } from './ProcedureScreen';
 import { TOPICS } from '../lib/topics';
 
@@ -271,6 +272,8 @@ export function SettingsScreen({
   online,
   onRenew,
   onSignOut,
+  contentVersion,
+  figures = [],
 }: {
   userName: string;
   token: string;
@@ -278,6 +281,8 @@ export function SettingsScreen({
   online: boolean;
   onRenew: (code: string) => Promise<string | null>;
   onSignOut: () => void;
+  contentVersion?: string;
+  figures?: FigureRef[];
 }) {
   const [hc, setHc] = useState(() => readLocal('uv.highContrast') === '1');
   const [showAdmin, setShowAdmin] = useState(false);
@@ -289,6 +294,7 @@ export function SettingsScreen({
         <div className="text-sm text-quiet">שם ביומן</div>
         <div className="mt-1 text-lg">{userName}</div>
       </Card>
+      <FiguresCard token={token} online={online} figures={figures} contentVersion={contentVersion} />
       <Card>
         <label className="row-iso flex min-h-12 items-center justify-between gap-3">
           <span>
@@ -335,5 +341,47 @@ export function SettingsScreen({
         </PrimaryButton>
       )}
     </div>
+  );
+}
+
+// Content version and how many manual figures are on the phone, with a button to download the rest now.
+function FiguresCard({ token, online, figures, contentVersion }: { token: string; online: boolean; figures: FigureRef[]; contentVersion?: string }) {
+  const [have, setHave] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    const count = () => void figuresOnDevice(figures).then((n) => alive && setHave(n));
+    count();
+    const off = onFiguresChanged(count);
+    return () => {
+      alive = false;
+      off();
+    };
+  }, [figures]);
+  const missing = have !== null && have < figures.length;
+  return (
+    <Card>
+      <div className="text-sm text-quiet">תוכן מהספר</div>
+      <div className="row-iso mt-1">
+        גרסת תוכן: <Ltr>{contentVersion ?? '—'}</Ltr>
+      </div>
+      <div className="row-iso mt-1">
+        תמונות מהספר בטלפון: <Ltr>{have ?? '…'}</Ltr> מתוך <Ltr>{figures.length}</Ltr>
+      </div>
+      {figures.length === 0 && <div className="mt-1 text-sm text-quiet">אין עדיין תמונות בתוכן שבטלפון. פתח את האפליקציה כשיש רשת.</div>}
+      {missing && (
+        <div className="mt-3">
+        <PrimaryButton
+          disabled={!online || busy || token === 'demo'}
+          onClick={() => {
+            setBusy(true);
+            void syncFigures(token, figures).finally(() => setBusy(false));
+          }}
+        >
+          {busy ? 'מוריד תמונות…' : online ? 'הורד את התמונות עכשיו' : 'אין רשת – התמונות יירדו כשתחזור'}
+        </PrimaryButton>
+        </div>
+      )}
+    </Card>
   );
 }

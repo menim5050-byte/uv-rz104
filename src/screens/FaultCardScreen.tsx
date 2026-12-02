@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Card, Ltr, PrimaryButton, RoleTag, SourceDrawer, VerificationTag } from '../components/ui';
 import { BidiText } from '../components/BidiText';
+import { StepFigure } from '../components/StepFigure';
 import { safetyGateLabel, severityLabel } from '../lib/labels';
 import { go } from '../lib/router';
 import { clearProgress, loadProgress, saveProgress } from '../lib/progress';
 import { gatesFor } from '../lib/safety';
-import type { EventCode, FaultTree, FaultTreeStep, SafetyGate, SourceDocument } from '../types/content';
+import type { EventCode, FaultTree, FaultTreeStep, FigureRef, SafetyGate, SourceDocument } from '../types/content';
 
 type Phase = { kind: 'intro' } | { kind: 'step'; id: string } | { kind: 'resolved' } | { kind: 'stop' };
 
@@ -53,12 +54,14 @@ function StepView({
   total,
   docTitle,
   onNext,
+  figures,
 }: {
   step: FaultTreeStep;
   index: number;
   total: number;
   docTitle?: string;
   onNext: (answer: 'yes' | 'no' | 'next') => void;
+  figures: FigureRef[];
 }) {
   // site rule: a step with physical work opens with a general power disconnect, then its own gate
   const gates = gatesFor(step.safetyGate);
@@ -86,6 +89,7 @@ function StepView({
             </p>
           )}
           <p className="row-iso text-xl leading-relaxed"><BidiText text={step.instructionHe} /></p>
+          {step.figurePage && <StepFigure page={step.figurePage} figure={figures.find((f) => f.page === step.figurePage)} />}
           {step.checkQuestionHe && <p className="row-iso mt-4 text-lg font-semibold"><BidiText text={step.checkQuestionHe} /></p>}
 
           <div className="mt-5 grid gap-3">
@@ -143,10 +147,12 @@ export function FaultCardScreen({
   tree,
   documents,
   eventCode,
+  figures = [],
 }: {
   tree: FaultTree | undefined;
   documents: SourceDocument[];
   eventCode?: EventCode;
+  figures?: FigureRef[];
 }) {
   const [phase, setPhase] = useState<Phase>({ kind: 'intro' });
   const [path, setPath] = useState<string[]>([]);
@@ -267,6 +273,7 @@ export function FaultCardScreen({
                 index={ordered.indexOf(step) + 1}
                 total={ordered.length}
                 docTitle={docTitle(step.source.documentId)}
+                figures={figures}
                 onNext={(a) => goTo(a === 'yes' ? step.onYes : a === 'no' ? step.onNo : undefined, step.id)}
               />
               <button type="button" onClick={stepBack} className="min-h-12 w-full text-quiet underline">

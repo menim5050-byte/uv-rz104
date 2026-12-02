@@ -10,6 +10,7 @@ const keyOf = (f: Pick<FigureRef, 'page' | 'hash'>) => `${PREFIX}${f.page}.${f.h
 const BATCH = 8;
 
 let syncing: Promise<void> | null = null;
+let lastToken: string | null = null; // set by syncFigures, used to fetch one missing image on demand
 const listeners = new Set<() => void>();
 
 // Lets a step that is open while images arrive show its picture without reopening.
@@ -29,6 +30,7 @@ export async function loadFigure(f: FigureRef): Promise<string | null> {
 // Downloads the figures that are missing on the device and removes ones that are no longer in the index.
 // Safe to call often: one run at a time, and a failure only means the images come next time.
 export function syncFigures(token: string, index: FigureRef[]): Promise<void> {
+  lastToken = token;
   if (syncing) return syncing;
   syncing = (async () => {
     try {
@@ -51,4 +53,33 @@ export function syncFigures(token: string, index: FigureRef[]): Promise<void> {
     }
   })();
   return syncing;
+}
+
+// A step whose image is not on the device yet asks for it at once (when the background download failed or is still running).
+const asked = new Set<string>();
+export async function ensureFigure(f: FigureRef): Promise<string | null> {
+  const have = await loadFigure(f);
+  if (have || !lastToken || !navigator.onLine || asked.has(keyOf(f))) return have;
+  asked.add(keyOf(f));
+  try {
+    const res = await fetchFigures(lastToken, [f.page]);
+    const got = res.figures.find((x) => keyOf(x) === keyOf(f) && /^image\/(webp|png|jpeg)$/.test(x.mime));
+    if (!got) return null;
+    const url = `data:${got.mime};base64,${got.data}`;
+    await set(keyOf(f), url).catch(() => undefined);
+    return url;
+  } catch {
+    asked.delete(keyOf(f));
+    return null;
+  }
+}
+
+// For the settings screen: how many of the figures in the index are already on the device.
+export async function figuresOnDevice(index: FigureRef[]): Promise<number> {
+  try {
+    const have = new Set(((await keys()) as IDBValidKey[]).map(String));
+    return index.filter((f) => have.has(keyOf(f))).length;
+  } catch {
+    return 0;
+  }
 }

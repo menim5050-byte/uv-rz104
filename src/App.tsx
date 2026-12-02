@@ -88,7 +88,7 @@ export default function App() {
           showBack
           {...common}
         >
-          <FaultCardScreen key={route.key} tree={tree} documents={bundle.documents} eventCode={ec} />
+          <FaultCardScreen key={route.key} tree={tree} documents={bundle.documents} eventCode={ec} figures={bundle.figures} />
         </Shell>
       );
     }
@@ -115,7 +115,7 @@ export default function App() {
     case 'settings':
       return (
         <Shell title="הגדרות" showBack {...common}>
-          <SettingsScreen userName={access.userName} token={authToken} expired={access.expired} online={online} onRenew={renew} onSignOut={signOut} />
+          <SettingsScreen userName={access.userName} token={authToken} expired={access.expired} online={online} onRenew={renew} onSignOut={signOut} contentVersion={content.status === 'ready' ? content.bundle.version : undefined} figures={content.status === 'ready' ? content.bundle.figures : undefined} />
         </Shell>
       );
     default:

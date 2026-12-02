@@ -126,6 +126,7 @@ Deno.serve(async (req) => {
             ...(s.on_no ? { onNo: s.on_no } : {}),
             safetyGate: s.safety_gate,
             isSettingCheck: s.is_setting_check,
+            ...(s.figure_page ? { figurePage: s.figure_page } : {}),
             source: src(s),
           })),
       })),
